@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Resume, ResumeInput, ResumeSuggestion, SuggestionRequest } from "@auto-career/shared";
+import type { Resume, ResumeInput, ResumeSuggestion, ResumeSummary, SuggestionRequest } from "@auto-career/shared";
 import { useApiQuery } from "@/lib/use-api-query";
-import { api, post, put } from "@/lib/api";
+import { api, patch, post, put } from "@/lib/api";
 import type { Fact } from "./use-profile";
 
 /** The structured base resume (spec 2026-10-23-resume-workspace, section 6). */
@@ -24,5 +24,22 @@ export function useResumeActions() {
       mutationFn: (input: SuggestionRequest) => post<{ suggestions: ResumeSuggestion[]; factCreated: Fact | null }>("/resume/suggestions", input),
       onSuccess: (r) => (r.factCreated ? qc.invalidateQueries({ queryKey: ["facts"] }) : undefined),
     }),
+  };
+}
+
+/** The library's base resumes: one row per resume, grouped by profile in the Profiles screen. */
+export function useBaseResumes() {
+  return useApiQuery({ queryKey: ["resumes", "base"], queryFn: () => api<{ resumes: ResumeSummary[] }>("/resumes?kind=base").then((r) => r.resumes) });
+}
+
+export function useResumeLibraryActions() {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: ["resumes"] });
+  return {
+    /** POST /profile/resumes: a new profile from pasted text, plan-gated (403 over the limit). */
+    create: useMutation({ mutationFn: (v: { name: string; text: string }) => post("/profile/resumes", v), onSuccess: done }),
+    rename: useMutation({ mutationFn: (v: { id: string; name: string }) => patch(`/resumes/${v.id}`, { name: v.name }), onSuccess: done }),
+    setDefault: useMutation({ mutationFn: (id: string) => post(`/resumes/${id}/default`), onSuccess: done }),
+    remove: useMutation({ mutationFn: (id: string) => api(`/resumes/${id}`, { method: "DELETE" }), onSuccess: done }),
   };
 }

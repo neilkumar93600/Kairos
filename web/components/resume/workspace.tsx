@@ -452,6 +452,11 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
               Undo
             </Button>
             <SaveState state={saveState} locked={locked.size} onRetry={() => runSave(doc)} />
+            {mode === "base" ? (
+              <Link href="/resume/profiles" className="text-sm font-medium whitespace-nowrap underline underline-offset-3 hover:no-underline">
+                Resume profiles
+              </Link>
+            ) : null}
             <div className="max-sm:hidden">{action}</div>
           </div>
         </header>
