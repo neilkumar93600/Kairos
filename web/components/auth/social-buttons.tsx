@@ -3,7 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "../shared/button";
-import { FormError } from "./fields";
+import { useAuthProviders, type SocialProvider } from "@/hooks/use-auth-providers";
+import { FormError, OrDivider } from "./fields";
 
 // Brand marks as the owner supplied them (2026-10-29). Google and LinkedIn keep their colours; Apple and GitHub take currentColor (Ink).
 const MARK = "size-5 shrink-0";
@@ -57,22 +58,21 @@ export function LinkedinMark() {
   );
 }
 
-type Provider = "google" | "apple" | "github" | "linkedin";
+type Provider = SocialProvider;
 
 const PROVIDERS: { id: Provider; name: string; mark: ReactNode }[] = [
   { id: "google", name: "Google", mark: <GoogleMark /> },
-  { id: "apple", name: "Apple", mark: <AppleMark /> },
-  { id: "github", name: "GitHub", mark: <GithubMark /> },
-  { id: "linkedin", name: "LinkedIn", mark: <LinkedinMark /> },
 ];
 
 /**
- * Social sign-in: one row of four icon-only outlined pills on Linen (owner, 2026-10-29: "all 4 in one line"; DESIGN.md
- * Ghost Button off art: Paper White, Stone border, Bone on hover; no glass). At 316 px a pill is about 70 px, too narrow
- * for a label, so the name lives in aria-label and the tooltip. Each provider needs its OAuth app on the API (server/src/lib/auth.ts socialProviders);
- * until one is set up, a click says so inline instead of failing silently.
+ * Social sign-in: icon-only outlined pills on Linen in one row (owner, 2026-10-29; DESIGN.md Ghost Button off art: Paper
+ * White, Stone border, Bone on hover; no glass). Names live in aria-label and the tooltip; a lone provider gets its label.
+ * Only providers the API reports (GET /api/auth-providers, server/src/lib/auth.ts configuredProviders) render, so no button
+ * is ever dead. None configured hides the grid and its "or" divider (the divider lives here so it never dangles); while
+ * the list loads a same-height placeholder holds the space.
  */
 export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: string; beforeStart?: () => boolean }) {
+  const { social, isLoading } = useAuthProviders();
   const [pending, setPending] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,28 +84,42 @@ export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: str
     const { error: err } = await authClient.signIn.social({ provider: p.id, callbackURL: next }).catch(() => ({ error: true }));
     if (!err) return;
     setPending(null);
-    setError(`${p.name} sign-in is not available right now. Use your email, or another option.`);
+    setError(`${p.name} sign-in is not available right now. Use your email instead.`);
   }
 
-  return (
-    <div className="flex flex-col gap-3">
-      <div role="group" aria-label="Continue with" className="grid grid-cols-4 gap-3">
-        {PROVIDERS.map((p) => (
-          <Button
-            key={p.id}
-            type="button"
-            variant="secondary"
-            disabled={pending !== null}
-            aria-label={`Continue with ${p.name}`}
-            title={`Continue with ${p.name}`}
-            className="w-full px-0 bg-surface backdrop-blur-none hover:bg-sunk"
-            onClick={() => start(p)}
-          >
-            {p.mark}
-          </Button>
-        ))}
+  if (isLoading)
+    return (
+      <div aria-hidden className="flex flex-col gap-5">
+        <div className="h-11 animate-pulse rounded-pill bg-sunk motion-reduce:animate-none" />
+        <div className="h-5" />
       </div>
-      <FormError>{error}</FormError>
+    );
+  const shown = PROVIDERS.filter((p) => social?.includes(p.id));
+  if (shown.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3">
+        <div role="group" aria-label="Continue with" className="grid gap-3" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
+          {shown.map((p) => (
+            <Button
+              key={p.id}
+              type="button"
+              variant="secondary"
+              disabled={pending !== null}
+              aria-label={`Continue with ${p.name}`}
+              title={`Continue with ${p.name}`}
+              className="w-full gap-3 px-0 bg-surface backdrop-blur-none hover:bg-sunk"
+              onClick={() => start(p)}
+            >
+              {p.mark}
+              {shown.length === 1 ? `Continue with ${p.name}` : null}
+            </Button>
+          ))}
+        </div>
+        <FormError>{error}</FormError>
+      </div>
+      <OrDivider />
     </div>
   );
 }

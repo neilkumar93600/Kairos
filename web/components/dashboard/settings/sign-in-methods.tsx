@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { EnvelopeSimple } from "@phosphor-icons/react";
+import { useAuthProviders } from "@/hooks/use-auth-providers";
 import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
 import { authClient } from "@/lib/auth-client";
 import { AppleMark, GithubMark, GoogleMark, LinkedinMark } from "../../auth/social-buttons";
@@ -32,12 +33,13 @@ const HIT = "relative after:absolute after:inset-x-0 after:-inset-y-1";
 /**
  * Settings callout (DESIGN.md Reference layer, "Sign-in methods callout"): every method with its mark, "Connected" from
  * the account's real linked accounts or a quiet Connect. Unlink shows only while another method stays linked (Better
- * Auth also refuses to unlink the last one). Only Google has an OAuth app on the API today, so Connect on the others
- * comes back with an inline "not set up yet" instead of a dead click.
+ * Auth also refuses to unlink the last one). Only methods the API reports (GET /api/auth-providers) are listed; if Connect
+ * still fails it says so inline instead of a dead click.
  */
 export function SignInMethods() {
   const qc = useQueryClient();
   const { data, error, refetch } = useLinkedAccounts();
+  const { social } = useAuthProviders();
   // linkSocial's errorCallbackURL brings a failed OAuth round trip back here with ?error=<code>.
   const returned = useSearchParams().get("error");
   const [busy, setBusy] = useState<string | null>(null);
@@ -49,9 +51,11 @@ export function SignInMethods() {
         <ErrorNote error={error} onRetry={() => refetch()} />
       </Panel>
     );
-  if (!data) return <SignInMethodsSkeleton />;
+  if (!data || !social) return <SignInMethodsSkeleton />;
 
   const accounts = data;
+  // Email always; a social method only when the API serves it, or when already linked (so it can still be unlinked).
+  const methods = METHODS.filter((m) => m.id === "credential" || (social as string[]).includes(m.id) || accounts.some((a) => a.providerId === m.id));
   const canUnlink = accounts.length > 1;
 
   async function connect(m: Method & { id: Social }) {
@@ -90,7 +94,7 @@ export function SignInMethods() {
         </div>
       ) : null}
       <ul>
-        {METHODS.map((m) => {
+        {methods.map((m) => {
           const account = accounts.find((a) => a.providerId === m.id);
           const pending = busy === m.id;
           const rowNote = note?.id === m.id ? note.text : null;
