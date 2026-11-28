@@ -4,7 +4,9 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, emailOTP, oneTimeToken } from "better-auth/plugins";
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { eq, sql } from "drizzle-orm";
+import { ipKeyGenerator } from "express-rate-limit";
 import { db, schema, type Db } from "../db/client";
 import { CLIENT_IP_HEADER } from "../middleware/client-ip";
 import { hit } from "../middleware/rate-limit";
@@ -28,6 +30,8 @@ type EmailLimit = [bucket: string, max: number, windowMs: number];
 const CODE_MAIL: EmailLimit[] = [["auth_otp_send_email", 3, 600_000]];
 const EMAIL_LIMITS: Record<string, EmailLimit[]> = {
   "/sign-in/email": [["auth_signin_email", 5, 60_000], ["auth_signin_email_hour", 20, 3_600_000]],
+  // Code guessing against one account from many addresses (T-009 critic): 10 tries a day. Each code allows 5 tries.
+  "/sign-in/email-otp": [["auth_otp_verify_email", 10, 86_400_000]],
   "/email-otp/send-verification-otp": CODE_MAIL,
   "/email-otp/request-password-reset": CODE_MAIL,
   "/forget-password/email-otp": CODE_MAIL,
@@ -77,6 +81,33 @@ export async function sendCode(to: string, subject: string, text: string, tag: s
   }
 }
 
+/** Accounts one client IP may create in 24 hours (D-25, T-009): Google gets more room for campus and mobile NAT. */
+export const SIGN_UP_CAPS = { google: 10, other: 3 } as const;
+
+/** The part of Better Auth's endpoint context the sign-up cap reads; null when a user is created outside an endpoint. */
+export interface SignUpContext {
+  path?: string;
+  params?: Record<string, string | undefined>;
+  headers?: Headers;
+}
+
+/**
+ * The free-credit farming cap (D-25), counted where every account is born: Better Auth's user.create.before, so email
+ * code, Google and (when re-opened) password sign-up are all covered. Google's OAuth callback has its own bucket of 10;
+ * every other path shares one bucket of 3. The window is 24 hours from the first creation (hit()'s fixed window). IPv6
+ * is keyed by its /56, like the other limiters. No resolvable IP fails closed: one shared bucket of 3 for every such
+ * creation. Throws 429 `signup_cap_reached`; returning false would make createUser return null and the code route 500.
+ */
+export async function limitSignUp(context: SignUpContext | null): Promise<void> {
+  const raw = context?.headers?.get(CLIENT_IP_HEADER) ?? "";
+  const ip = isIP(raw) ? ipKeyGenerator(raw) : null;
+  const kind = ip && context?.path?.startsWith("/callback/") && context.params?.id === "google" ? "google" : "other";
+  const key = ip ? `signup_ip:${kind}:${ip}` : "signup_ip:unknown";
+  if ((await hit(key, 86_400_000)).count > SIGN_UP_CAPS[kind]) {
+    throw new APIError("TOO_MANY_REQUESTS", { code: "signup_cap_reached", message: "Too many new accounts from this network today. Try again tomorrow." });
+  }
+}
+
 /** Sign-in methods this deployment can serve. The web shows only these (GET /api/auth-providers). */
 export function configuredProviders(e: Env): AuthProvider[] {
   return e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET ? ["email", "google"] : ["email"];
@@ -108,6 +139,9 @@ function createAuth() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      // New accounts sign up by email code or Google (T-009); existing password accounts still sign in and reset by
+      // code. AUTH_CREDENTIAL_SIGNUP=1 re-opens password sign-up without a code change (rollback, critic B5).
+      disableSignUp: !e.AUTH_CREDENTIAL_SIGNUP,
       minPasswordLength: 10,
       maxPasswordLength: 128,
       // A reset by email code signs out every session, including one an attacker already holds.
@@ -162,10 +196,11 @@ function createAuth() {
       max: 60,
       // auth_rate_limit: shared by every replica and kept across deploys, so one script cannot multiply its budget.
       storage: "database",
-      // The per-IP rules of 05-api 6.4 that differ from Better Auth's defaults. The sign-up cap is the free-credit
-      // farming control (D-25); it counts attempts, not only accounts created.
+      // The per-IP rules of 05-api 6.4 that differ from Better Auth's defaults. /sign-up/email counts attempts while
+      // password sign-up is re-opened; the farming cap itself is limitSignUp, at user creation.
       customRules: {
         "/sign-in/email": { window: 60, max: 20 },
+        "/sign-in/email-otp": { window: 60, max: 20 },
         "/sign-up/email": { window: 86_400, max: 3 },
         "/email-otp/send-verification-otp": { window: 3_600, max: 10 },
       },
@@ -185,9 +220,8 @@ function createAuth() {
         sendVerificationOnSignUp: true,
         overrideDefaultEmailVerification: true,
         storeOTP: "hashed",
-        // Code sign-in must never create an account: that path skips the D-25 sign-up cap on /sign-up/email,
-        // so with it open anyone could mint free-credit accounts without limit. Existing users can still sign in by code.
-        disableSignUp: true,
+        // Code sign-in creates the account for a new address (T-009); limitSignUp caps that per IP. A send answers the
+        // same for known and unknown addresses, so the form never reveals who has an account.
         async sendVerificationOTP({ email, otp, type }) {
           await sendCode(email, OTP_SUBJECTS[type], `Your code is ${otp}. It expires in 10 minutes. If you did not ask for it, ignore this email.`, `otp-${type}`);
         },
@@ -214,6 +248,9 @@ function createAuth() {
       },
       user: {
         create: {
+          before: async (_user, context) => {
+            await limitSignUp(context);
+          },
           // Every new user gets a profile, a free plan row and the free credit grant in one transaction. The user row is
           // already committed, so a failure is logged rather than thrown (which would fail the sign-up before its code
           // is mailed); the bootstrap-users reconciler finishes it within 2 minutes and signals signup_repaired.
