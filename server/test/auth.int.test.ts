@@ -223,6 +223,26 @@ describe.skipIf(!hasTestDb)("Better Auth end to end", () => {
     expect((await post(request.agent(app), "/sign-in/email", { email: "other@test.local", password: "wrong-password-123" })).status).toBe(401);
   });
 
+  it("never creates an account through email-code sign-in, and still signs an existing user in by code", async () => {
+    const stranger = "farm@test.local";
+    expect((await post(request.agent(app), "/email-otp/send-verification-otp", { email: stranger, type: "sign-in" })).status).toBe(200);
+    // No code goes to an unknown address; if one ever did, it still must not create an account.
+    let mailed: string | null = null;
+    try { mailed = lastCode(stranger, "otp-sign-in"); } catch { /* nothing mailed */ }
+    expect(mailed).toBeNull();
+    expect((await post(request.agent(app), "/sign-in/email-otp", { email: stranger, otp: mailed ?? "123456" })).status).toBe(400);
+    expect(await userByEmail(stranger)).toBeUndefined();
+
+    const email = "codein@test.local";
+    const agent = request.agent(app);
+    expect((await signUp(agent, email)).status).toBe(200);
+    expect((await post(agent, "/email-otp/verify-email", { email, otp: lastCode(email, "otp-email-verification") })).status).toBe(200);
+    const other = request.agent(app);
+    expect((await post(other, "/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
+    expect((await post(other, "/sign-in/email-otp", { email, otp: lastCode(email, "otp-sign-in") })).status).toBe(200);
+    expect((await other.get("/api/me")).status).toBe(200);
+  });
+
   it("mails at most 3 codes per 10 minutes to one address, from any address", async () => {
     const send = (email: string) => post(request.agent(app), "/email-otp/send-verification-otp", { email, type: "sign-in" });
     for (const email of ["inbox@test.local", "Inbox@test.local", "inbox+x@test.local"]) expect((await send(email)).status).toBe(200);

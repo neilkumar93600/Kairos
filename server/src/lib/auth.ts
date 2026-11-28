@@ -185,6 +185,9 @@ function createAuth() {
         sendVerificationOnSignUp: true,
         overrideDefaultEmailVerification: true,
         storeOTP: "hashed",
+        // Code sign-in must never create an account: that path skips the D-25 sign-up cap on /sign-up/email,
+        // so with it open anyone could mint free-credit accounts without limit. Existing users can still sign in by code.
+        disableSignUp: true,
         async sendVerificationOTP({ email, otp, type }) {
           await sendCode(email, OTP_SUBJECTS[type], `Your code is ${otp}. It expires in 10 minutes. If you did not ask for it, ignore this email.`, `otp-${type}`);
         },
