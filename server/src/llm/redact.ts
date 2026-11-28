@@ -79,7 +79,8 @@ export function redactEmailBody(body: string, user: { name: string }): string {
     .join("\n");
   const signatureAt = clean.indexOf("\n-- ");
   if (signatureAt !== -1) clean = clean.slice(0, signatureAt);
-  clean = clean.split(user.name).join("[candidate]");
+  // A blank name (code sign-up before onboarding asks it) would split between every character.
+  if (user.name.trim()) clean = clean.split(user.name).join("[candidate]");
   return redactContact(clean).slice(0, 550 * 3);
 }
 

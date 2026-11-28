@@ -133,6 +133,10 @@ describe("redactEmailBody", () => {
     expect(out).not.toContain("Jane Doe");
     expect(out).not.toContain("+1");
   });
+
+  it("leaves the body alone when the account has no name yet", () => {
+    expect(redactEmailBody("We would like to talk.", { name: "" })).toBe("We would like to talk.");
+  });
 });
 
 describe("userHash", () => {
