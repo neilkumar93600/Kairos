@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getPlan, type PlanId, type SubmitChannel } from "@auto-career/shared";
 import type { Db } from "../db/client";
-import { applications, companies, facts, jobs, profiles, resumes, submissionAttempts, subscriptions, type ApplicationFailureCode, trackerItems } from "../db/schema";
+import { applications, companies, facts, jobs, profiles, resumes, submissionAttempts, subscriptions, type ApplicationFailureCode, trackerItems, user } from "../db/schema";
 import { baseEnv, env, type BaseEnv } from "../lib/env";
 import { cloudApplyKey, emitOutbox } from "../durable/outbox";
 import { forbidden, HttpError, notFound, paymentRequired } from "../lib/errors";
@@ -170,6 +170,9 @@ async function snapshots(tx: Tx, rows: { id: string; resumeLines: unknown; cover
  * free_grant_used (WP-32), the Autopilot guards (WP-36).
  */
 async function approveCore(tx: Tx, userId: string, ids: string[], channel: SubmitChannel, resend = false): Promise<ApproveResult> {
+  // Sign-up asks no name (onboarding does): nothing is sent under a blank one. Read-only and first, so a refusal changes nothing (INV-3, INV-5).
+  const [owner] = await tx.select({ name: user.name }).from(user).where(eq(user.id, userId));
+  if (!owner?.name.trim()) throw new HttpError(422, "name_required", "Add your name before you approve applications. It goes on what we send.");
   // One approval at a time per user: two tabs reading the same balance would otherwise both commit. Rule L1 (services/credits.ts).
   const credits = await lockCreditBalance(tx, userId);
   const rows = await tx

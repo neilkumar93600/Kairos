@@ -39,6 +39,7 @@ export const ERROR_CATALOG: Record<string, readonly number[]> = {
   is_default: [409],
   last_base: [409],
   limit_reached: [409],
+  name_required: [422],
   no_text_layer: [422],
   not_approvable: [409],
   not_base: [409],
