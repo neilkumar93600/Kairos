@@ -6,11 +6,28 @@ import { decrypt } from "../lib/crypto";
 import { logger } from "../lib/logger";
 import { finalizeFacts, normalizeForHash } from "../services/import/finalize";
 import { sourceAad } from "../services/import/imports";
+import { contactIn } from "../services/import/source";
 import { parseResumeToFacts, parserInput } from "../services/resume-parser";
 import { planFor } from "../services/submissions";
 import { isKillSwitch } from "../llm/errors";
 import { gatewayCtx } from "../llm/wire";
 import type { JobData } from "./queues";
+
+/**
+ * The contact the parser input is redacted with. A code-only sign-up leaves user.name blank, so the name falls back to
+ * the one found in the resume text (deterministic, for redaction only: never stored, no model call; INV-14/15).
+ */
+export function redactionContact(
+  who: { name?: string | null; email?: string | null; phone?: string | null; linkedinUrl?: string | null; githubUrl?: string | null; portfolioUrl?: string | null } | undefined,
+  source: string,
+) {
+  return {
+    name: who?.name?.trim() || contactIn(source)?.name || "",
+    email: who?.email ?? "",
+    phone: who?.phone ?? undefined,
+    links: [who?.linkedinUrl, who?.githubUrl, who?.portfolioUrl].filter((l): l is string => Boolean(l)),
+  };
+}
 
 /** A job's attempts before the import is marked failed (the stuck-parse reconciler uses the same ceiling). */
 export const MAX_PARSE_ATTEMPTS = 3;
@@ -39,13 +56,8 @@ export async function processParseResume(job: Job<JobData["parse-resume"]>) {
       .from(user)
       .leftJoin(profiles, eq(profiles.userId, user.id))
       .where(eq(user.id, claimed.userId));
-    const contact = {
-      name: who?.name ?? "",
-      email: who?.email ?? "",
-      phone: who?.phone ?? undefined,
-      links: [who?.linkedinUrl, who?.githubUrl, who?.portfolioUrl].filter((l): l is string => Boolean(l)),
-    };
     const source = decrypt(claimed.sourceTextEnc, sourceAad(claimed.id)).toString("utf8");
+    const contact = redactionContact(who, source);
     const ctx = gatewayCtx({ userId: claimed.userId, plan: await planFor(db(), claimed.userId) });
     const parsed = await parseResumeToFacts(source, contact, ctx);
     // The containment check reads exactly what the model was given (parserInput), no more.
