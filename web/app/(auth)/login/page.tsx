@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 export default function LoginPage() {
   return (
     <>
-      <AuthHeading title="Welcome back." body="Sign in to your matches, drafts, and next steps." />
-      <Suspense>
+      {/* LoginForm reads ?next and ?reset; until it can, the heading holds the page. */}
+      <Suspense fallback={<AuthHeading title="Sign in" />}>
         <LoginForm />
       </Suspense>
     </>
