@@ -50,7 +50,7 @@ export function SignUpForm() {
             <Suspense>
               <PlanNote />
             </Suspense>
-            <SocialButtons next="/onboarding" />
+            <SocialButtons next={() => `/onboarding${planCarry(new URLSearchParams(window.location.search))}`} />
           </>
         }
       />

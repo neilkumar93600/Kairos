@@ -36,7 +36,8 @@ export function PasswordSignUpForm() {
     setPending(true);
     const { error: err } = await authClient.signUp.email({ name, email, password });
     setPending(false);
-    if (err) return setError(err.message ?? "Could not create the account.");
+    // Fixed strings only, like the other forms: the server's message is never shown (appsec R1).
+    if (err) return setError(err.status === 429 ? "Too many tries. Wait a few minutes, then try again." : "Could not create the account. Check your details and try again.");
     // Read here rather than with the hook, so only the note waits on Suspense and the form itself prerenders.
     const carry = planCarry(new URLSearchParams(window.location.search)).replace("?", "&");
     router.push(`/verify-otp?email=${encodeURIComponent(email)}${carry}`);

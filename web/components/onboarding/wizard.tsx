@@ -400,5 +400,7 @@ function StepBody({ step, onReady }: StepProps & { step: WizardStep }) {
 
 /** Where a user whose setup is done goes from /onboarding: ?next if it stays on this site, else the dashboard. */
 export function doneTarget(search: string) {
-  return safeNext(new URLSearchParams(search).get("next"));
+  const to = safeNext(new URLSearchParams(search).get("next"));
+  // ?next=/onboarding (proxy → /login → Google) would replace this page with itself and leave the skeleton up.
+  return to.startsWith("/onboarding") ? "/dashboard" : to;
 }

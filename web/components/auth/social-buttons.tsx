@@ -87,7 +87,8 @@ const PROVIDERS: { id: Provider; name: string; mark: ReactNode }[] = [
  * is ever dead. None configured hides the grid and its "or" divider (the divider lives here so it never dangles); while
  * the list loads a same-height placeholder holds the space.
  */
-export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: string; beforeStart?: () => boolean }) {
+/** `next` may be a function, read at click time, so a page can add its own query (?plan) and still prerender. */
+export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: string | (() => string); beforeStart?: () => boolean }) {
   const { social, isLoading } = useAuthProviders();
   const [pending, setPending] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +98,7 @@ export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: str
     setError(null);
     setPending(p.id);
     // Success leaves the page for the provider; only a failure comes back here, either now or as ?error= on this page.
-    const { error: err } = await authClient.signIn.social({ provider: p.id, callbackURL: next, errorCallbackURL: errorReturn(window.location) }).catch(() => ({ error: true }));
+    const { error: err } = await authClient.signIn.social({ provider: p.id, callbackURL: typeof next === "function" ? next() : next, errorCallbackURL: errorReturn(window.location) }).catch(() => ({ error: true }));
     if (!err) return;
     setPending(null);
     setError(COPY.googleFail);

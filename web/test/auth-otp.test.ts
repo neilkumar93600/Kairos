@@ -206,5 +206,10 @@ describe("Google from /login lands on /onboarding (R1)", () => {
     expect(doneTarget("?next=https%3A%2F%2Fevil.test")).toBe("/dashboard");
     expect(doneTarget("?next=%2F%2Fevil.test")).toBe("/dashboard");
     expect(doneTarget("")).toBe("/dashboard");
+    // Back to the wizard itself would replace the page with itself and leave its skeleton up.
+    expect(doneTarget("?next=%2Fonboarding")).toBe("/dashboard");
+    expect(doneTarget("?next=%2Fonboarding%3Fplan%3Dpro")).toBe("/dashboard");
+    // Dot segments that resolve to "//host" (appsec R1), via the safeNext hotfix merged below.
+    expect(doneTarget("?next=%2F.%2F%2Fevil.com")).toBe("/dashboard");
   });
 });
