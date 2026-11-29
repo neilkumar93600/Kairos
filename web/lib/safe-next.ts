@@ -8,7 +8,8 @@ export function safeNext(raw: string | null | undefined, fallback = "/dashboard"
   if (!raw || !raw.startsWith("/")) return fallback;
   try {
     const url = new URL(raw, BASE);
-    return url.origin === BASE ? `${url.pathname}${url.search}${url.hash}` : fallback;
+    // Dot segments can resolve to a "//host" path ("/.//evil.com"), which a router reads as another site.
+    return url.origin === BASE && !url.pathname.startsWith("//") ? `${url.pathname}${url.search}${url.hash}` : fallback;
   } catch {
     return fallback;
   }
