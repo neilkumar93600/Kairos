@@ -128,6 +128,8 @@ const envSchema = z.object({
     }),
   GOOGLE_CLIENT_ID: z.preprocess(emptyToUndefined, z.string().optional()),
   GOOGLE_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+  /** 1 re-opens email + password sign-up (rollback switch, T-009 critic B5). Off: new accounts by email code or Google only. */
+  AUTH_CREDENTIAL_SIGNUP: flag("0"),
 
   POSTMARK_SERVER_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
   EMAIL_FROM: z.string().default("Kairos <hello@kairos.app>"),

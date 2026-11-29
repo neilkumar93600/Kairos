@@ -4,7 +4,9 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, emailOTP, oneTimeToken } from "better-auth/plugins";
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { eq, sql } from "drizzle-orm";
+import { ipKeyGenerator } from "express-rate-limit";
 import { db, schema, type Db } from "../db/client";
 import { CLIENT_IP_HEADER } from "../middleware/client-ip";
 import { hit } from "../middleware/rate-limit";
@@ -23,16 +25,49 @@ const OTP_SUBJECTS = {
   "change-email": "Confirm your new email for Kairos",
 } as const;
 
-type EmailLimit = [bucket: string, max: number, windowMs: number];
+/** `perIp`: the bucket is per address and client IP (IPv6 /56), so one network cannot use up another's tries. */
+type EmailLimit = [bucket: string, max: number, windowMs: number, perIp?: "perIp"];
 /** Every path that mails a code shares one bucket per address: it protects the inbox, not the endpoint. */
 const CODE_MAIL: EmailLimit[] = [["auth_otp_send_email", 3, 600_000]];
+/**
+ * Every path that checks a code shares one budget per address (appsec R1 H1: check-verification-otp checks without using
+ * the code up). 10 a day per address and IP, so an attacker's network cannot lock a code-only owner out (M1), under a
+ * ceiling of 30 a day per address from all networks. Each code also allows only 5 tries. Every attempt counts.
+ */
+const CODE_CHECK: EmailLimit[] = [
+  ["auth_otp_verify_email_ip", 10, 86_400_000, "perIp"],
+  ["auth_otp_verify_email", 30, 86_400_000],
+];
 const EMAIL_LIMITS: Record<string, EmailLimit[]> = {
   "/sign-in/email": [["auth_signin_email", 5, 60_000], ["auth_signin_email_hour", 20, 3_600_000]],
+  "/sign-in/email-otp": CODE_CHECK,
+  "/email-otp/check-verification-otp": CODE_CHECK,
+  "/email-otp/verify-email": CODE_CHECK,
+  "/email-otp/reset-password": CODE_CHECK,
   "/email-otp/send-verification-otp": CODE_MAIL,
   "/email-otp/request-password-reset": CODE_MAIL,
   "/forget-password/email-otp": CODE_MAIL,
   "/send-verification-email": CODE_MAIL,
 };
+
+/** A client IP as a limiter key: IPv4 as is, IPv6 by its /`v6Prefix`; null when it is not an IP. */
+function ipBucket(raw: string | null | undefined, v6Prefix: number): string | null {
+  return raw && isIP(raw) ? ipKeyGenerator(raw, v6Prefix) : null;
+}
+
+/** Social sign-in and linking take only the provider's default sign-in scopes (INV-6, appsec R1 M2). */
+const SCOPED_PATHS = new Set(["/sign-in/social", "/link-social"]);
+
+/**
+ * Runs before every Better Auth endpoint: refuses client-chosen OAuth scopes, then applies the per-email limits.
+ * `scopes` on these routes adds to or replaces Google's openid/email/profile, e.g. a mailbox read scope.
+ */
+export async function beforeAuthEndpoint(ctx: { path: string; body?: unknown; headers?: Headers }): Promise<void> {
+  if (SCOPED_PATHS.has(ctx.path) && ctx.body && typeof ctx.body === "object" && "scopes" in ctx.body) {
+    throw new APIError("BAD_REQUEST", { code: "scopes_not_allowed", message: "Extra sign-in scopes are not allowed." });
+  }
+  await limitByEmail(ctx.path, ctx.body, ctx.headers?.get(CLIENT_IP_HEADER));
+}
 
 /**
  * The rate_limits key of an address: a keyed hash of the normalized address (WP-25), so the table never holds an address
@@ -47,15 +82,17 @@ export function emailLimitId(email: string): string {
 /**
  * Per-email limits that Better Auth's ip+path limiter cannot express (05-api 6.4, CISO mustFix 4): password guessing
  * against one account from many addresses, and mail bombing one inbox with codes. Counts live in rate_limits.
- * Fails closed: if the count cannot be taken, the request fails.
+ * Fails closed: if the count cannot be taken, the request fails. `clientIp` is x-kairos-client-ip; an unresolvable one
+ * shares the "unknown" bucket. Buckets run in order and stop at the first refusal.
  */
-export async function limitByEmail(path: string, body: unknown): Promise<void> {
+export async function limitByEmail(path: string, body: unknown, clientIp?: string | null): Promise<void> {
   const limits = EMAIL_LIMITS[path];
   const email = (body as { email?: unknown } | undefined)?.email;
   if (!limits || typeof email !== "string") return;
   const id = emailLimitId(email);
-  for (const [bucket, max, windowMs] of limits) {
-    if ((await hit(`${bucket}:${id}`, windowMs)).count > max) {
+  for (const [bucket, max, windowMs, perIp] of limits) {
+    const key = perIp ? `${bucket}:${id}:${ipBucket(clientIp, 56) ?? "unknown"}` : `${bucket}:${id}`;
+    if ((await hit(key, windowMs)).count > max) {
       throw new APIError("TOO_MANY_REQUESTS", { message: "Too many attempts for this email. Try again later." });
     }
   }
@@ -74,6 +111,44 @@ export async function sendCode(to: string, subject: string, text: string, tag: s
       throw new APIError("UNPROCESSABLE_ENTITY", { code: "email_undeliverable", message: "We cannot deliver email to this address. Check it, or use another." });
     }
     throw err;
+  }
+}
+
+/** Accounts one client IP may create in 24 hours (D-25, T-009): Google gets more room for campus and mobile NAT. */
+export const SIGN_UP_CAPS = { google: 10, other: 3 } as const;
+
+/** The part of Better Auth's endpoint context the sign-up cap reads; null when a user is created outside an endpoint. */
+export interface SignUpContext {
+  path?: string;
+  params?: Record<string, string | undefined>;
+  headers?: Headers;
+}
+
+const isGoogleCallback = (context: SignUpContext | null) => !!context?.path?.startsWith("/callback/") && context.params?.id === "google";
+
+/**
+ * What a new account stores from the request (appsec R1 L1): nothing the client typed. The name is asked on onboarding
+ * O6, so code and password sign-ups start with name "" and no image whatever the body says. Google's callback keeps the
+ * name and picture Google returned (the O6 prefill, T-009 Q8): they come from the provider, not the client.
+ */
+export function newUserFields(context: SignUpContext | null): { name: string; image: null } | null {
+  return isGoogleCallback(context) ? null : { name: "", image: null };
+}
+
+/**
+ * The free-credit farming cap (D-25), counted where every account is born: Better Auth's user.create.before, so email
+ * code, Google and (when re-opened) password sign-up are all covered. Google's OAuth callback has its own bucket of 10;
+ * every other path shares one bucket of 3. The window is 24 hours from the first creation (hit()'s fixed window). IPv6
+ * is keyed by its /48, a whole customer allocation (appsec R1 M3; the other limiters use /56). No resolvable IP fails
+ * closed: one shared bucket of 3 for every such creation. Throws 429 `signup_cap_reached`; returning false would make
+ * createUser return null and the code route 500.
+ */
+export async function limitSignUp(context: SignUpContext | null): Promise<void> {
+  const ip = ipBucket(context?.headers?.get(CLIENT_IP_HEADER), 48);
+  const kind = ip && isGoogleCallback(context) ? "google" : "other";
+  const key = ip ? `signup_ip:${kind}:${ip}` : "signup_ip:unknown";
+  if ((await hit(key, 86_400_000)).count > SIGN_UP_CAPS[kind]) {
+    throw new APIError("TOO_MANY_REQUESTS", { code: "signup_cap_reached", message: "Too many new accounts from this network today. Try again tomorrow." });
   }
 }
 
@@ -108,6 +183,9 @@ function createAuth() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      // New accounts sign up by email code or Google (T-009); existing password accounts still sign in and reset by
+      // code. AUTH_CREDENTIAL_SIGNUP=1 re-opens password sign-up without a code change (rollback, critic B5).
+      disableSignUp: !e.AUTH_CREDENTIAL_SIGNUP,
       minPasswordLength: 10,
       maxPasswordLength: 128,
       // A reset by email code signs out every session, including one an attacker already holds.
@@ -162,15 +240,16 @@ function createAuth() {
       max: 60,
       // auth_rate_limit: shared by every replica and kept across deploys, so one script cannot multiply its budget.
       storage: "database",
-      // The per-IP rules of 05-api 6.4 that differ from Better Auth's defaults. The sign-up cap is the free-credit
-      // farming control (D-25); it counts attempts, not only accounts created.
+      // The per-IP rules of 05-api 6.4 that differ from Better Auth's defaults. /sign-up/email counts attempts while
+      // password sign-up is re-opened; the farming cap itself is limitSignUp, at user creation.
       customRules: {
         "/sign-in/email": { window: 60, max: 20 },
+        "/sign-in/email-otp": { window: 60, max: 20 },
         "/sign-up/email": { window: 86_400, max: 3 },
         "/email-otp/send-verification-otp": { window: 3_600, max: 10 },
       },
     },
-    hooks: { before: createAuthMiddleware(async (ctx) => limitByEmail(ctx.path, ctx.body)) },
+    hooks: { before: createAuthMiddleware(async (ctx) => beforeAuthEndpoint(ctx)) },
     advanced: {
       useSecureCookies: e.NODE_ENV === "production",
       // Written by clientIpResolver: the web edge's x-real-ip, or the hop Railway appended. Never X-Forwarded-For,
@@ -185,9 +264,8 @@ function createAuth() {
         sendVerificationOnSignUp: true,
         overrideDefaultEmailVerification: true,
         storeOTP: "hashed",
-        // Code sign-in must never create an account: that path skips the D-25 sign-up cap on /sign-up/email,
-        // so with it open anyone could mint free-credit accounts without limit. Existing users can still sign in by code.
-        disableSignUp: true,
+        // Code sign-in creates the account for a new address (T-009); limitSignUp caps that per IP. A send answers the
+        // same for known and unknown addresses, so the form never reveals who has an account.
         async sendVerificationOTP({ email, otp, type }) {
           await sendCode(email, OTP_SUBJECTS[type], `Your code is ${otp}. It expires in 10 minutes. If you did not ask for it, ignore this email.`, `otp-${type}`);
         },
@@ -214,6 +292,11 @@ function createAuth() {
       },
       user: {
         create: {
+          before: async (user, context) => {
+            await limitSignUp(context);
+            const fields = newUserFields(context);
+            return fields ? { data: { ...user, ...fields } } : undefined;
+          },
           // Every new user gets a profile, a free plan row and the free credit grant in one transaction. The user row is
           // already committed, so a failure is logged rather than thrown (which would fail the sign-up before its code
           // is mailed); the bootstrap-users reconciler finishes it within 2 minutes and signals signup_repaired.
