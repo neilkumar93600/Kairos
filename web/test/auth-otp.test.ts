@@ -198,3 +198,13 @@ describe("code step", () => {
     expect(step).toMatch(/Resend in 30 s/);
   });
 });
+
+describe("Google from /login lands on /onboarding (R1)", () => {
+  it("a done user goes on to a same-site ?next, anything else to the dashboard", async () => {
+    const { doneTarget } = await import("@/components/onboarding/wizard");
+    expect(doneTarget("?next=%2Fmatches")).toBe("/matches");
+    expect(doneTarget("?next=https%3A%2F%2Fevil.test")).toBe("/dashboard");
+    expect(doneTarget("?next=%2F%2Fevil.test")).toBe("/dashboard");
+    expect(doneTarget("")).toBe("/dashboard");
+  });
+});

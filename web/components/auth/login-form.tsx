@@ -24,7 +24,8 @@ export function LoginForm() {
   const intro = (
     <>
       {params.get("reset") ? <FormNotice>Password updated. Sign in with the new one.</FormNotice> : null}
-      <SocialButtons next={next} />
+      {/* R1 for Google: /onboarding keeps setup-not-done users and sends done ones on to ?next. */}
+      <SocialButtons next={`/onboarding?next=${encodeURIComponent(next)}`} />
     </>
   );
 
