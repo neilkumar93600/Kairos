@@ -10,7 +10,7 @@ vi.mock("../src/middleware/rate-limit", async (original) => ({
   }),
 }));
 
-const { auth, limitByEmail, limitSignUp } = await import("../src/lib/auth");
+const { auth, beforeAuthEndpoint, limitByEmail, limitSignUp, newUserFields } = await import("../src/lib/auth");
 
 beforeEach(() => counts.clear());
 
@@ -49,13 +49,20 @@ describe("limitByEmail", () => {
     await expect(limitByEmail("/send-verification-email", { email: "c@x.io" })).rejects.toMatchObject({ statusCode: 429 });
   });
 
-
-  it("allows 10 code sign-in tries a day per address, from any IP, then refuses with 429", async () => {
-    const tryCode = (email: string) => limitByEmail("/sign-in/email-otp", { email, otp: "000000" });
-    for (let i = 0; i < 10; i++) await tryCode(i % 2 ? "e@x.io" : "E+t@x.io");
-    await expect(tryCode("e@x.io")).rejects.toMatchObject({ statusCode: 429 });
-    await expect(tryCode("f@x.io")).resolves.toBeUndefined();
+  it("allows 10 code tries a day per address and IP, whatever the case or +tag, then refuses with 429", async () => {
+    const tryCode = (email: string, ip: string) => limitByEmail("/sign-in/email-otp", { email, otp: "000000" }, ip);
+    for (let i = 0; i < 10; i++) await tryCode(i % 2 ? "e@x.io" : "E+t@x.io", "198.51.100.1");
+    await expect(tryCode("e@x.io", "198.51.100.1")).rejects.toMatchObject({ statusCode: 429 });
+    await expect(tryCode("e@x.io", "198.51.100.2")).resolves.toBeUndefined();
+    await expect(tryCode("f@x.io", "198.51.100.1")).resolves.toBeUndefined();
   });
+
+  it("shares that budget across every code-checking route, under a ceiling of 30 a day per address", async () => {
+    const paths = ["/sign-in/email-otp", "/email-otp/check-verification-otp", "/email-otp/verify-email", "/email-otp/reset-password"];
+    for (let i = 0; i < 30; i++) await limitByEmail(paths[i % 4]!, { email: "g@x.io", otp: "1" }, `198.51.100.${10 + (i % 3)}`);
+    await expect(limitByEmail("/email-otp/check-verification-otp", { email: "g@x.io", otp: "1" }, "198.51.100.99")).rejects.toMatchObject({ statusCode: 429 });
+  });
+
   it("ignores other paths and bodies without an email", async () => {
     await limitByEmail("/get-session", { email: "d@x.io" });
     await limitByEmail("/sign-in/email", undefined);
@@ -121,8 +128,35 @@ describe("limitSignUp (farming cap at user creation)", () => {
     expect([...counts.keys()]).toEqual(["signup_ip:unknown"]);
   });
 
-  it("keys IPv6 by its /56, so rotating addresses in one allocation does not open new buckets", async () => {
-    for (let i = 1; i <= 3; i++) await limitSignUp(ctx(`2001:db8:0:1::${i}`));
-    await expect(limitSignUp(ctx("2001:db8:0:2::99"))).rejects.toMatchObject({ statusCode: 429 });
+  it("keys IPv6 by its /48, so rotating /56 or /64 subnets in one allocation does not open new buckets", async () => {
+    for (const ip of ["2001:db8:7:100::1", "2001:db8:7:200::1", "2001:db8:7:ff00::1"]) await limitSignUp(ctx(ip));
+    await expect(limitSignUp(ctx("2001:db8:7:1234::99"))).rejects.toMatchObject({ statusCode: 429 });
+    await expect(limitSignUp(ctx("2001:db8:8::1"))).resolves.toBeUndefined();
+  });
+});
+
+describe("beforeAuthEndpoint (appsec R1 M2, INV-6)", () => {
+  it("refuses client-chosen OAuth scopes on social sign-in and linking with 400 scopes_not_allowed", async () => {
+    const scopes = ["https://www.googleapis.com/auth/gmail.readonly"];
+    for (const path of ["/sign-in/social", "/link-social"]) {
+      await expect(beforeAuthEndpoint({ path, body: { provider: "google", scopes } })).rejects.toMatchObject({ statusCode: 400, body: { code: "scopes_not_allowed" } });
+      await expect(beforeAuthEndpoint({ path, body: { provider: "google", scopes: [] } })).rejects.toMatchObject({ statusCode: 400 });
+      await expect(beforeAuthEndpoint({ path, body: { provider: "google" } })).resolves.toBeUndefined();
+    }
+  });
+
+  it("passes the resolved client IP to the per-email limits", async () => {
+    const headers = new Headers({ "x-kairos-client-ip": "198.51.100.77" });
+    await beforeAuthEndpoint({ path: "/sign-in/email-otp", body: { email: "h@x.io", otp: "1" }, headers });
+    expect([...counts.keys()].some((k) => k.startsWith("auth_otp_verify_email_ip:") && k.endsWith(":198.51.100.77"))).toBe(true);
+  });
+});
+
+describe("newUserFields (appsec R1 L1)", () => {
+  it("blanks name and image on every creation path but Google's callback", () => {
+    expect(newUserFields({ path: "/sign-in/email-otp" })).toEqual({ name: "", image: null });
+    expect(newUserFields({ path: "/sign-up/email" })).toEqual({ name: "", image: null });
+    expect(newUserFields(null)).toEqual({ name: "", image: null });
+    expect(newUserFields({ path: "/callback/:id", params: { id: "google" } })).toBeNull();
   });
 });

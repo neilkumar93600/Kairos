@@ -320,15 +320,73 @@ describe.skipIf(!hasTestDb)("Better Auth end to end", () => {
     expect((await post(request.agent(app), "/sign-in/email", { email, password: PASSWORD })).status).toBe(401);
   });
 
-  it("limits code sign-in to 10 tries a day per email from any address, and 20 a minute per IP", async () => {
-    const tryCode = (email: string, ip = nextIp()) =>
-      request(app).post("/api/auth/sign-in/email-otp").set("origin", WEB).set("x-forwarded-for", ip).send({ email, otp: "000000" });
-    for (let i = 0; i < 10; i++) expect((await tryCode("guess@test.local")).status).toBe(400);
-    expect((await tryCode("guess@test.local")).status).toBe(429);
+  /** A wrong code against `email` on one of the four code-checking routes, from `ip`. */
+  const guess = (path: string, email: string, ip = nextIp()) =>
+    request(app)
+      .post(`/api/auth${path}`)
+      .set("origin", WEB)
+      .set("x-forwarded-for", ip)
+      .send({ email, otp: "000000", type: "sign-in", password: "another-long-password" });
 
+  it("limits code sign-in to 20 tries a minute per IP across addresses", async () => {
     const ip = "198.51.100.40";
-    for (let i = 0; i < 20; i++) expect((await tryCode(`spray-${i}@test.local`, ip)).status).toBe(400);
-    expect((await tryCode("spray-20@test.local", ip)).status).toBe(429);
+    for (let i = 0; i < 20; i++) expect((await guess("/sign-in/email-otp", `spray-${i}@test.local`, ip)).status).toBe(400);
+    expect((await guess("/sign-in/email-otp", "spray-20@test.local", ip)).status).toBe(429);
+  });
+
+  // appsec R1 H1: check-verification-otp checks a code without using it up, so it was a free oracle beside sign-in.
+  it("counts guesses on every code-checking route in one per-email bucket", async () => {
+    const email = "oracle@test.local";
+    const ip = "198.51.100.50";
+    // 3 per route stays under the email-otp plugin's own 3-a-minute per-IP rules, so only the per-email cap can refuse.
+    const paths = ["/email-otp/check-verification-otp", "/email-otp/verify-email", "/email-otp/reset-password"].flatMap((p) => [p, p, p]);
+    for (const path of [...paths, "/sign-in/email-otp"]) expect((await guess(path, email, ip)).status).toBe(400);
+    const eleventh = await guess("/sign-in/email-otp", email, ip);
+    expect(eleventh.status).toBe(429);
+    expect(eleventh.body.message).toBe("Too many attempts for this email. Try again later.");
+  });
+
+  // appsec R1 M1: a code-only account has no password to fall back on, so one attacker IP must not lock its owner out.
+  it("keys the code-guess limit on email + IP (10 a day), under a 30-a-day ceiling per email", async () => {
+    const email = "owner@test.local";
+    await seedPasswordUser(email);
+    const attacker = "198.51.100.60";
+    for (let i = 0; i < 10; i++) expect((await guess("/sign-in/email-otp", email, attacker)).status).toBe(400);
+    expect((await guess("/sign-in/email-otp", "Owner+x@test.local", attacker)).status).toBe(429);
+
+    // The owner, on another network, still signs in by code (attempt 11 against the ceiling).
+    expect((await codeSignIn(request.agent(app), email, "198.51.100.61")).status).toBe(200);
+
+    // Attempts 12..30 from other addresses still run; the 31st is refused wherever it comes from.
+    for (let i = 0; i < 19; i++) expect((await guess("/sign-in/email-otp", email)).status).toBe(400);
+    expect((await guess("/sign-in/email-otp", email)).status).toBe(429);
+  });
+
+  // appsec R1 M2 (INV-6): sign-in scopes only; a client must not widen Google's consent to the mailbox.
+  it("refuses extra OAuth scopes on social sign-in and on linking", async () => {
+    const gmail = ["https://www.googleapis.com/auth/gmail.readonly"];
+    const signIn = await post(request.agent(app), "/sign-in/social", { provider: "google", callbackURL: "/dashboard", scopes: gmail });
+    expect(signIn.status).toBe(400);
+    expect(signIn.body.code).toBe("scopes_not_allowed");
+
+    const email = "linker@test.local";
+    await seedPasswordUser(email);
+    const agent = request.agent(app);
+    expect((await post(agent, "/sign-in/email", { email, password: PASSWORD })).status).toBe(200);
+    const link = await post(agent, "/link-social", { provider: "google", callbackURL: "/settings", scopes: gmail });
+    expect(link.status).toBe(400);
+    expect(link.body.code).toBe("scopes_not_allowed");
+    expect((await post(agent, "/link-social", { provider: "google", callbackURL: "/settings" })).status).toBe(200);
+  });
+
+  // appsec R1 L1: the name is asked on onboarding O6; nothing the client sends at creation is stored.
+  it("stores a blank name and no image on code sign-up, whatever the body says", async () => {
+    const email = "zwsp@test.local";
+    expect((await post(request.agent(app), "/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
+    const res = await post(request.agent(app), "/sign-in/email-otp", { email, otp: lastCode(email, "otp-sign-in"), name: "​", image: "https://tracker.example/p.gif" });
+    expect(res.status).toBe(200);
+    const created = await userByEmail(email);
+    expect(created).toMatchObject({ name: "", image: null });
   });
 
   it("answers a sign-in code request the same for a known and an unknown address", async () => {
