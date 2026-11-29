@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Sign-in smoke test: sign up, verify the emailed code, sign in, GET /api/me, check the Google redirect, delete the user.
+ * Sign-in smoke test: ask for a sign-in code, sign in with it (which creates the account, T-009), GET /api/me, check the
+ * Google redirect, delete the user. Passwordless: the delete needs only the fresh session the code just made.
  * No dependencies; Node 20+.
  *
  * Local API (the api started with MAIL_SINK_FILE=<path>, so no mail is sent and the code is read from the file):
@@ -24,7 +25,6 @@ const POSTMARK = process.env.SMOKE_POSTMARK_TOKEN;
 const BYPASS = process.env.SMOKE_VERCEL_BYPASS;
 const stamp = Date.now().toString(36);
 const EMAIL = process.env.SMOKE_EMAIL ? process.env.SMOKE_EMAIL.replace("@", `+smoke-${stamp}@`) : `smoke-${stamp}@example.com`;
-const PASSWORD = randomBytes(18).toString("base64url");
 const PROBE = `smoke-${stamp}-${randomBytes(4).toString("hex")}`;
 
 const jar = new Map();
@@ -53,14 +53,26 @@ function check(step, ok, detail) {
   console.log(`${step} ok`);
 }
 
-/** Best effort after a failed run: delete the smoke user (signing in again if needed) or name it for manual removal. */
-async function cleanup() {
+/** Mails a sign-in code and signs in with it, so the jar holds a fresh session. `skip`: a code already used. */
+async function codeSignIn(skip) {
+  const sent = await call("POST", "/api/auth/email-otp/send-verification-otp", { email: EMAIL, type: "sign-in" });
+  if (sent.status !== 200) return sent;
+  const otp = await signInCode(skip);
+  jar.clear();
+  return { ...(await call("POST", "/api/auth/sign-in/email-otp", { email: EMAIL, otp })), otp };
+}
+
+/**
+ * Best effort after a failed run: delete the smoke user, signing in again by a new code if the session is gone, or name
+ * it for manual removal. Better Auth deletes a passwordless account only from a fresh session (freshAge, 24 h).
+ */
+async function cleanup(usedCode) {
   try {
-    let removed = await call("POST", "/api/auth/delete-user", { password: PASSWORD });
+    let removed = await call("POST", "/api/auth/delete-user", {});
     if (removed.status !== 200) {
-      jar.clear();
-      await call("POST", "/api/auth/sign-in/email", { email: EMAIL, password: PASSWORD });
-      removed = await call("POST", "/api/auth/delete-user", { password: PASSWORD });
+      const again = await codeSignIn(usedCode);
+      if (again.status !== 200) throw new Error(`sign in again: ${again.status} ${again.text}`);
+      removed = await call("POST", "/api/auth/delete-user", {});
     }
     if (removed.status !== 200) throw new Error(`${removed.status} ${removed.text}`);
     console.error(`cleanup: deleted ${EMAIL}`);
@@ -69,26 +81,27 @@ async function cleanup() {
   }
 }
 
-/** The code from Postmark's outbound record (a sandbox server records the message without delivering it). */
-async function postmarkCode() {
+/** The newest sign-in code from Postmark's outbound record (a sandbox server records the message without delivering it). */
+async function postmarkCode(skip) {
   const pm = async (path) => {
     const res = await fetch(`https://api.postmarkapp.com${path}`, { headers: { accept: "application/json", "x-postmark-server-token": POSTMARK } });
     if (!res.ok) throw new Error(`Postmark ${path.split("?")[0]}: ${res.status}`);
     return res.json();
   };
   for (let i = 0; i < 30; i++) {
-    const { Messages = [] } = await pm(`/messages/outbound?count=1&offset=0&tag=otp-email-verification&recipient=${encodeURIComponent(EMAIL)}`);
+    const { Messages = [] } = await pm(`/messages/outbound?count=1&offset=0&tag=otp-sign-in&recipient=${encodeURIComponent(EMAIL)}`);
     if (Messages[0]) {
       const code = (await pm(`/messages/outbound/${Messages[0].MessageID}/details`)).TextBody?.match(/\b(\d{6})\b/)?.[1];
-      if (code) return code;
+      if (code && code !== skip) return code;
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  throw new Error(`no verification code for ${EMAIL} in Postmark`);
+  throw new Error(`no sign-in code for ${EMAIL} in Postmark`);
 }
 
-async function verificationCode() {
-  if (!SINK && POSTMARK) return postmarkCode();
+/** The newest sign-in code mailed to the smoke address, from the sink, Postmark or the terminal; never `skip`. */
+async function signInCode(skip) {
+  if (!SINK && POSTMARK) return postmarkCode(skip);
   if (!SINK) {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const code = (await rl.question(`Code sent to ${EMAIL}: `)).trim();
@@ -98,34 +111,30 @@ async function verificationCode() {
   for (let i = 0; i < 50; i++) {
     if (existsSync(SINK)) {
       const mail = readFileSync(SINK, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
-      const hit = mail.filter((m) => m.to === EMAIL && m.tag === "otp-email-verification").at(-1);
+      const hit = mail.filter((m) => m.to === EMAIL && m.tag === "otp-sign-in").at(-1);
       const code = hit?.text.match(/\b(\d{6})\b/)?.[1];
-      if (code) return code;
+      if (code && code !== skip) return code;
     }
     await new Promise((r) => setTimeout(r, 200));
   }
-  throw new Error(`no verification code for ${EMAIL} in ${SINK}`);
+  throw new Error(`no sign-in code for ${EMAIL} in ${SINK}`);
 }
 
 console.log(`smoke against ${BASE} (origin ${WEB}) as ${EMAIL}, probe id ${PROBE}`);
 
 let created = false;
 let deleted = false;
+let usedCode;
 try {
   const providers = await call("GET", "/api/auth-providers");
   check("GET /api/auth-providers", providers.status === 200 && providers.json?.providers?.includes("email"), providers.text);
   console.log(`  providers: ${providers.json.providers.join(", ")}`);
 
-  const signUp = await call("POST", "/api/auth/sign-up/email", { email: EMAIL, password: PASSWORD, name: "Smoke Test" });
-  check("sign up", signUp.status === 200, signUp.text);
-  created = true;
-
-  const verify = await call("POST", "/api/auth/email-otp/verify-email", { email: EMAIL, otp: await verificationCode() });
-  check("verify OTP", verify.status === 200, verify.text);
-
-  jar.clear();
-  const signIn = await call("POST", "/api/auth/sign-in/email", { email: EMAIL, password: PASSWORD });
-  check("sign in", signIn.status === 200 && [...jar.keys()].some((k) => k.endsWith("session_token")), signIn.text);
+  // A new address: the code sign-in creates the account, verified, unless the cap refuses it (429 signup_cap_reached).
+  const signIn = await codeSignIn();
+  usedCode = signIn.otp;
+  created = signIn.status === 200;
+  check("sign in by code", created && signIn.json?.user?.emailVerified === true && [...jar.keys()].some((k) => k.endsWith("session_token")), signIn.text);
 
   const me = await call("GET", "/api/me");
   check("GET /api/me", me.status === 200 && me.json?.user?.email === EMAIL.toLowerCase(), me.text);
@@ -144,7 +153,7 @@ try {
     console.log("google not configured, skipped");
   }
 
-  const removed = await call("POST", "/api/auth/delete-user", { password: PASSWORD });
+  const removed = await call("POST", "/api/auth/delete-user", {});
   check("delete smoke user", removed.status === 200, removed.text);
   deleted = true;
 
@@ -153,5 +162,5 @@ try {
   console.error(err.message);
   process.exitCode = 1;
 } finally {
-  if (created && !deleted) await cleanup();
+  if (created && !deleted) await cleanup(usedCode);
 }

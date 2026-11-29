@@ -353,18 +353,16 @@ describe.skipIf(!hasTestDb)("Better Auth end to end", () => {
     expect((await send("inbox@test.local")).status).toBe(429);
   });
 
-  it("passes scripts/smoke.mjs against a local API (sign up, OTP, sign in, /api/me, Google redirect)", async () => {
+  it("passes scripts/smoke.mjs against a local API (code sign-in, /api/me, Google redirect, passwordless delete)", async () => {
     const server = app.listen(0);
     try {
       const { port } = server.address() as AddressInfo;
       const script = fileURLToPath(new URL("../../scripts/smoke.mjs", import.meta.url));
-      // ponytail: smoke.mjs still signs up by password; it runs with the rollback switch on until it moves to code sign-in.
-      const { stdout } = await passwordSignUpOpen(() =>
-        promisify(execFile)(process.execPath, [script], {
-          env: { ...process.env, SMOKE_BASE_URL: `http://127.0.0.1:${port}`, SMOKE_WEB_ORIGIN: WEB, SMOKE_MAIL_SINK: sink },
-          timeout: 30_000,
-        }),
-      );
+      const { stdout } = await promisify(execFile)(process.execPath, [script], {
+        env: { ...process.env, SMOKE_BASE_URL: `http://127.0.0.1:${port}`, SMOKE_WEB_ORIGIN: WEB, SMOKE_MAIL_SINK: sink },
+        timeout: 30_000,
+      });
+      expect(stdout).toContain("sign in by code ok");
       expect(stdout).toContain("GET /api/me ok");
       expect(stdout).toContain("google redirect ok");
       expect(stdout).toMatch(/smoke passed/);
@@ -375,20 +373,19 @@ describe.skipIf(!hasTestDb)("Better Auth end to end", () => {
     }
   });
 
-  it("deletes its user when a step after sign-up fails, and exits non-zero", async () => {
+  it("deletes its user when a step after the code sign-in fails, and exits non-zero", async () => {
     const real = authGateway();
-    // /api/me answers 401 while Better Auth itself works, so the run fails after sign-up and sign-in.
+    // /api/me answers 401 while Better Auth itself works, so the run fails after the account is created.
     const broken = createApp({ auth: { handler: real.handler, getSession: async () => null }, corsOrigins: [WEB], healthChecks: {} });
     const server = broken.listen(0);
     try {
       const { port } = server.address() as AddressInfo;
       const script = fileURLToPath(new URL("../../scripts/smoke.mjs", import.meta.url));
-      const run = () =>
-        promisify(execFile)(process.execPath, [script], {
-          env: { ...process.env, SMOKE_BASE_URL: `http://127.0.0.1:${port}`, SMOKE_WEB_ORIGIN: WEB, SMOKE_MAIL_SINK: sink },
-          timeout: 30_000,
-        });
-      const failed = (await passwordSignUpOpen(() => run().then(() => null, (err: { code?: number; stderr?: string }) => err)))!;
+      const run = promisify(execFile)(process.execPath, [script], {
+        env: { ...process.env, SMOKE_BASE_URL: `http://127.0.0.1:${port}`, SMOKE_WEB_ORIGIN: WEB, SMOKE_MAIL_SINK: sink },
+        timeout: 30_000,
+      });
+      const failed = (await run.then(() => null, (err: { code?: number; stderr?: string }) => err))!;
       expect(failed?.code).toBe(1);
       expect(failed.stderr).toContain("FAIL GET /api/me");
       expect(failed.stderr).toMatch(/cleanup: deleted smoke-/);
