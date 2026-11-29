@@ -15,6 +15,7 @@ import { ApiError } from "@/lib/api";
 import { BUILD_ONLY, openAt, saveFor, skipBody, stepsFor, type Source, type WizardStep } from "@/lib/onboarding/flow";
 import { draftKey } from "@/lib/onboarding/form-facts";
 import { readDraft, storeBase, storedBase, storedImport, storeImport, writeDraft, writeSession } from "@/lib/onboarding/session";
+import { safeNext } from "@/lib/safe-next";
 import { cn } from "@/lib/utils";
 import { ArtPane, briefRows, type BriefRow } from "./art-pane";
 import { storedWorkAuthorization } from "./form/work-auth";
@@ -166,7 +167,8 @@ function Open({ me, profile, facts }: { me: Me; profile: Profile; facts: Fact[] 
   });
 
   useEffect(() => {
-    if (!initial) router.replace("/dashboard");
+    // Google from /login lands here with ?next (R1); done users go there, same-site only.
+    if (!initial) router.replace(doneTarget(window.location.search));
   }, [initial, router]);
 
   if (!initial)
@@ -394,4 +396,11 @@ function StepBody({ step, onReady }: StepProps & { step: WizardStep }) {
   if (step === "rules") return <RulesStep onReady={onReady} />;
   if (step === "check") return <CheckStep onReady={onReady} />;
   return <DoneStep />;
+}
+
+/** Where a user whose setup is done goes from /onboarding: ?next if it stays on this site, else the dashboard. */
+export function doneTarget(search: string) {
+  const to = safeNext(new URLSearchParams(search).get("next"));
+  // ?next=/onboarding (proxy → /login → Google) would replace this page with itself and leave the skeleton up.
+  return to.startsWith("/onboarding") ? "/dashboard" : to;
 }

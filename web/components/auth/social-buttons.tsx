@@ -1,10 +1,26 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "../shared/button";
 import { useAuthProviders, type SocialProvider } from "@/hooks/use-auth-providers";
+import { COPY, oauthErrorMessage } from "./auth-messages";
 import { FormError, OrDivider } from "./fields";
+
+/** Where the provider sends a failure back to: this page with its own query (?plan, ?next), minus an older ?error. */
+export function errorReturn({ pathname, search }: { pathname: string; search: string }) {
+  const q = new URLSearchParams(search);
+  q.delete("error");
+  q.delete("error_description");
+  const rest = q.toString();
+  return rest ? `${pathname}?${rest}` : pathname;
+}
+
+/** The server's ?error= (signup_cap_reached, account_not_linked, …) in plain words. error_description is never shown. */
+function ReturnedError() {
+  return <FormError>{oauthErrorMessage(useSearchParams().get("error"))}</FormError>;
+}
 
 // Brand marks as the owner supplied them (2026-10-29). Google and LinkedIn keep their colours; Apple and GitHub take currentColor (Ink).
 const MARK = "size-5 shrink-0";
@@ -71,7 +87,8 @@ const PROVIDERS: { id: Provider; name: string; mark: ReactNode }[] = [
  * is ever dead. None configured hides the grid and its "or" divider (the divider lives here so it never dangles); while
  * the list loads a same-height placeholder holds the space.
  */
-export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: string; beforeStart?: () => boolean }) {
+/** `next` may be a function, read at click time, so a page can add its own query (?plan) and still prerender. */
+export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: string | (() => string); beforeStart?: () => boolean }) {
   const { social, isLoading } = useAuthProviders();
   const [pending, setPending] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,11 +97,11 @@ export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: str
     if (beforeStart && !beforeStart()) return;
     setError(null);
     setPending(p.id);
-    // Success leaves the page for the provider; only a failure comes back here.
-    const { error: err } = await authClient.signIn.social({ provider: p.id, callbackURL: next }).catch(() => ({ error: true }));
+    // Success leaves the page for the provider; only a failure comes back here, either now or as ?error= on this page.
+    const { error: err } = await authClient.signIn.social({ provider: p.id, callbackURL: typeof next === "function" ? next() : next, errorCallbackURL: errorReturn(window.location) }).catch(() => ({ error: true }));
     if (!err) return;
     setPending(null);
-    setError(`${p.name} sign-in is not available right now. Use your email instead.`);
+    setError(COPY.googleFail);
   }
 
   if (isLoading)
@@ -118,6 +135,11 @@ export function SocialButtons({ next = "/dashboard", beforeStart }: { next?: str
           ))}
         </div>
         <FormError>{error}</FormError>
+        {error ? null : (
+          <Suspense>
+            <ReturnedError />
+          </Suspense>
+        )}
       </div>
       <OrDivider />
     </div>

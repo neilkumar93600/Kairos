@@ -3,6 +3,7 @@ import "@/components/landing/motion.css";
 import "@/components/auth/auth.css";
 import Image from "next/image";
 import Link from "next/link";
+import { Providers } from "@/components/layout/providers";
 import { Logo } from "@/components/shared/logo";
 import { siteConfig } from "@/lib/site";
 
@@ -18,7 +19,8 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
           <Logo />
         </header>
         <main id="main" className="auth__main">
-          <div className="auth__form">{children}</div>
+          {/* SocialButtons reads GET /api/auth-providers through React Query. */}
+          <div className="auth__form"><Providers>{children}</Providers></div>
         </main>
         <footer className="auth__footer">
           <nav aria-label="Legal and support">

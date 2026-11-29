@@ -16,6 +16,8 @@
   .auth .auth__main { flex: 1; padding: 24px 24px 32px; }
   .auth .auth__form { width: 100%; max-width: 400px; margin-inline: auto; }
   .auth .auth__heading { margin-block-end: 24px; }
+  /* Inside a gap-5 column (the code form owns its heading), the gap already gives 20px. */
+  .auth .flex > .auth__heading { margin-block-end: 4px; }
   .auth .auth__h1 { color: var(--ink); font: 400 clamp(32px, 3.2vw, 44px) / 1.08 var(--font-head); letter-spacing: -0.035em; text-wrap: balance; }
   .auth .auth__lead { margin-block-start: 12px; font: 400 16px / 1.5 var(--font-ui); color: var(--body); text-wrap: pretty; }
 
@@ -55,6 +57,7 @@
     .auth .auth__head { min-height: 0; padding: 36px 48px; }
     .auth .auth__main { display: flex; flex-direction: column; justify-content: center; padding: 24px 48px 48px; }
     .auth .auth__heading { margin-block-end: 32px; }
+    .auth .flex > .auth__heading { margin-block-end: 12px; }
     .auth .auth__lead { font-size: 17px; }
     .auth .auth__footer { padding: 0 48px 24px; }
     .auth .auth__art { position: sticky; inset: 16px auto auto; align-self: start; height: calc(100dvh - 32px); min-height: 520px; margin: 16px 16px 16px 0; }

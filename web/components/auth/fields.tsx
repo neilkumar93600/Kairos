@@ -2,6 +2,7 @@
 
 import { EyeIcon, EyeSlashIcon } from "@phosphor-icons/react";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
+import Link from "next/link";
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp";
 import { cn } from "@/lib/utils";
@@ -12,12 +13,12 @@ export const INPUT = "h-11 text-base focus:border-action focus:outline-offset-3"
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Better Auth's email-code errors in plain words (docs/03-app-flow.md: "That code did not work" + resend). */
-export const CODE_ERRORS: Record<string, string> = {
-  INVALID_OTP: "That code did not work. Check it or send a new one.",
-  OTP_EXPIRED: "That code has expired. Send a new one.",
-  TOO_MANY_ATTEMPTS: "Too many tries with this code. Send a new one.",
-};
+export { CODE_ERRORS } from "./auth-messages";
+
+/** "Validate before sending" (S1.email.empty, S1.email.bad); undefined when the address looks right. */
+export function emailError(email: string) {
+  return !email ? "Enter your email." : EMAIL_RE.test(email) ? undefined : "Enter an email like name@example.com.";
+}
 
 type Errors = Record<string, string | undefined>;
 
@@ -69,7 +70,7 @@ const SLOT =
  * "otp", so paste, the one-time-code autofill and FormData all work. `autoSubmit` sends the form when the sixth digit
  * lands.
  */
-export function CodeInput({ invalid, autoSubmit, ...props }: { invalid?: boolean; autoSubmit?: boolean; "aria-describedby"?: string }) {
+export function CodeInput({ invalid, autoSubmit, autoFocus, ...props }: { invalid?: boolean; autoSubmit?: boolean; autoFocus?: boolean; "aria-describedby"?: string }) {
   const group = (from: number) => (
     <InputOTPGroup className="gap-1.5 sm:gap-2">
       {[from, from + 1, from + 2].map((i) => (
@@ -85,6 +86,7 @@ export function CodeInput({ invalid, autoSubmit, ...props }: { invalid?: boolean
       pattern={REGEXP_ONLY_DIGITS}
       inputMode="numeric"
       autoComplete="one-time-code"
+      autoFocus={autoFocus}
       required
       aria-invalid={invalid || undefined}
       aria-describedby={props["aria-describedby"]}
@@ -113,6 +115,16 @@ export function FormNotice({ children }: { children: ReactNode }) {
     <p role="status" className="flex items-start gap-3 rounded-card bg-sunk px-4 py-3 text-sm text-ink">
       <span className="lp-dot mt-1.25" aria-hidden />
       {children}
+    </p>
+  );
+}
+
+/** Code sign-in can create an account from either page, so both carry the agreement (copy.md S1.terms). */
+export function TermsNote() {
+  return (
+    <p className="auth__terms">
+      By continuing, you agree to the <Link href="/terms" className="auth-link">Terms of Service</Link> and have read the{" "}
+      <Link href="/privacy" className="auth-link">Privacy Policy</Link>.
     </p>
   );
 }
