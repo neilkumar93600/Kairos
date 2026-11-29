@@ -13,20 +13,39 @@ import { isKillSwitch } from "../llm/errors";
 import { gatewayCtx } from "../llm/wire";
 import type { JobData } from "./queues";
 
+// ponytail: heuristic, ceiling: contactIn only sees a plain 2-4 word first line, so RESUME headers, "Name | Title", "Name, PhD",
+// 5-word names and lowercase names are missed (nothing redacted, the unchanged behaviour); no header-block parser until needed.
+// contactIn takes any 2-4 capitalised-word first line as a name; a line holding a heading or job word
+// is not trusted. A real name containing one of these words is not redacted, which is the unchanged (pre-fix) behaviour.
+const NOT_A_NAME = /\b(?:resume|r[eé]sum[eé]|curriculum|vitae|cv|summary|profile|objective|contact|experience|education|skills|engineer|engineering|developer|manager|analyst|scientist|designer|consultant|intern|student|software|data|senior|junior|lead|product|marketing|director|architect|specialist|associate|full|stack|frontend|backend|machine|learning)\b/i;
+const nameIn = (source: string) => {
+  const n = contactIn(source)?.name;
+  return n && !NOT_A_NAME.test(n) ? n : "";
+};
+
 /**
  * The contact the parser input is redacted with. A code-only sign-up leaves user.name blank, so the name falls back to
  * the one found in the resume text (deterministic, for redaction only: never stored, no model call; INV-14/15).
  */
-export function redactionContact(
+export function redactionInput(
   who: { name?: string | null; email?: string | null; phone?: string | null; linkedinUrl?: string | null; githubUrl?: string | null; portfolioUrl?: string | null } | undefined,
   source: string,
 ) {
-  return {
-    name: who?.name?.trim() || contactIn(source)?.name || "",
+  const profileName = who?.name?.trim() ?? "";
+  const guess = nameIn(source);
+  // redactResumeHeader takes one name. When the profile's and the resume's differ (a prefilled "Pri R" against "Priya
+  // Raman"), the resume's goes here first; parserInput and the containment check both run on the returned text.
+  const text =
+    guess && profileName && guess.toLowerCase() !== profileName.toLowerCase()
+      ? source.replace(new RegExp(`(?<!\\w)${guess.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "gi"), "[contact]")
+      : source;
+  const contact = {
+    name: profileName || guess,
     email: who?.email ?? "",
     phone: who?.phone ?? undefined,
     links: [who?.linkedinUrl, who?.githubUrl, who?.portfolioUrl].filter((l): l is string => Boolean(l)),
   };
+  return { contact, source: text };
 }
 
 /** A job's attempts before the import is marked failed (the stuck-parse reconciler uses the same ceiling). */
@@ -56,8 +75,8 @@ export async function processParseResume(job: Job<JobData["parse-resume"]>) {
       .from(user)
       .leftJoin(profiles, eq(profiles.userId, user.id))
       .where(eq(user.id, claimed.userId));
-    const source = decrypt(claimed.sourceTextEnc, sourceAad(claimed.id)).toString("utf8");
-    const contact = redactionContact(who, source);
+    const decrypted = decrypt(claimed.sourceTextEnc, sourceAad(claimed.id)).toString("utf8");
+    const { contact, source } = redactionInput(who, decrypted);
     const ctx = gatewayCtx({ userId: claimed.userId, plan: await planFor(db(), claimed.userId) });
     const parsed = await parseResumeToFacts(source, contact, ctx);
     // The containment check reads exactly what the model was given (parserInput), no more.
