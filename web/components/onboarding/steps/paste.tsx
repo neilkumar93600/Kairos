@@ -5,20 +5,20 @@ import { Button } from "@/components/shared/button";
 import { Field, Textarea } from "@/components/shared/field";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { forgetPendingBase } from "@/lib/onboarding/session";
-import type { StepProps } from "../wizard";
-import { failureOf, Reading, savedOr, storedImport, storeImport, useImportCheck } from "./upload";
+import { useWizard, type StepProps } from "../wizard";
+import { failureOf, Reading, savedOr, useImportCheck } from "./upload";
 
 const MIN = 200; // the server's minimum for pasted text
 
-/** Spec 5.3c: pasted text goes through the same import as a file (POST /profile/imports as JSON), then the same fact check. */
+/** O1 side link: pasted text goes through the same import as a file (POST /profile/imports as JSON); Continue on the 202. */
 export const PasteStep = savedOr(PasteForm);
 
 function PasteForm({ onReady }: StepProps) {
+  const { setImportId } = useWizard();
   const { startImport } = useOnboarding();
-  const [importId, setImportId] = useState(storedImport);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const check = useImportCheck(importId, onReady);
+  const check = useImportCheck(onReady);
   const n = text.trim().length;
 
   const read = (e: FormEvent) => {
@@ -29,10 +29,7 @@ function PasteForm({ onReady }: StepProps) {
     startImport.mutate(
       { text, name: "Main resume" },
       {
-        onSuccess: ({ importId: id }) => {
-          storeImport(id);
-          setImportId(id);
-        },
+        onSuccess: ({ importId }) => setImportId(importId),
         onError: (x) => setError(failureOf(x, "Could not send the text. Check your connection and try again.")),
       },
     );
@@ -43,9 +40,9 @@ function PasteForm({ onReady }: StepProps) {
       <h1 tabIndex={-1} className="ob-h1">
         Paste your resume
       </h1>
-      <p className="ob-sub">Copy all the text from your resume and paste it here. Kairos reads it into facts you check.</p>
-      {startImport.isPending || check.showing ? (
-        <Reading phase={startImport.isPending ? "Sending your text" : check.phase} done={check.done} />
+      <p className="ob-sub">Copy all the text from your resume and paste it here. Kairos reads it while you answer the next questions.</p>
+      {startImport.isPending || (check.live && !check.failed) ? (
+        <Reading phase={startImport.isPending ? "Sending your text" : check.phase} done={check.parsed} />
       ) : (
         <form onSubmit={read} className="ob-paste">
           <Field
@@ -64,7 +61,7 @@ function PasteForm({ onReady }: StepProps) {
             />
           </Field>
           <Button type="submit" variant="secondary" className="h-12 self-start px-6 text-base">
-            Read my resume
+            Read this text
           </Button>
         </form>
       )}

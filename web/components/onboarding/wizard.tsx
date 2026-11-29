@@ -3,60 +3,72 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, WarningCircle } from "@phosphor-icons/react";
-import { ONBOARDING_STEPS, type Goal, type OnboardingUpdate, type WorkAuthorization } from "@auto-career/shared";
+import { SENIORITY_LEVELS, WORK_AUTHORIZATIONS, type Goal, type OnboardingUpdate, type Seniority, type WorkAuthorization } from "@auto-career/shared";
 import { Button } from "@/components/shared/button";
 import { ErrorNote } from "@/components/shared/error-note";
 import { Logo } from "@/components/shared/logo";
 import { ListSkeleton } from "@/components/shared/skeleton";
-import { useMe } from "@/hooks/use-me";
-import { useOnboarding } from "@/hooks/use-onboarding";
-import { useFacts, useProfile } from "@/hooks/use-profile";
+import { useMe, type Me } from "@/hooks/use-me";
+import { useOnboarding, usePollImport } from "@/hooks/use-onboarding";
+import { useFacts, useProfile, type Fact, type Profile } from "@/hooks/use-profile";
 import { ApiError } from "@/lib/api";
-import { openAt, serverStepFor, stepsFor, type Source, type WizardStep } from "@/lib/onboarding/flow";
+import { BUILD_ONLY, openAt, saveFor, skipBody, stepsFor, type Source, type WizardStep } from "@/lib/onboarding/flow";
+import { draftKey } from "@/lib/onboarding/form-facts";
+import { readDraft, storeBase, storedBase, storedImport, storeImport, writeDraft, writeSession } from "@/lib/onboarding/session";
 import { cn } from "@/lib/utils";
 import { ArtPane, briefRows, type BriefRow } from "./art-pane";
 import { storedWorkAuthorization } from "./form/work-auth";
 import { Progress } from "./progress";
+import { CheckStep } from "./steps/check";
 import { DoneStep } from "./steps/done";
 import { formInProgress, FormStep } from "./steps/form";
-import { GoalsStep } from "./steps/goals";
+import { LocationStep } from "./steps/location";
 import { PasteStep } from "./steps/paste";
 import { RulesStep } from "./steps/rules";
-import { SourceStep } from "./steps/source";
 import { TargetStep } from "./steps/target";
-import { storedImport, UploadStep } from "./steps/upload";
+import { UploadStep } from "./steps/upload";
+import { WorkAuthStep } from "./steps/work-auth";
 
 export interface WizardState {
+  /** As stored; empty means the implicit Find, written with the O4 save (saveFor). */
   goals: Goal[];
   targetRoles: string[];
   targetCompanies: string[];
-  source: Source;
-  baseResumeId: string | null;
-  /** From the form, for the rules step (spec 5.4 prefills it); null when not given. */
+  /** The user changed the roles field: the O4 prefill from the import fills only an untouched one. */
+  rolesTouched: boolean;
+  /** O2 to O4 answers, held in this tab for the rules save. Nothing is preselected: null or empty until the user picks. */
+  locations: string[];
+  remoteOk: boolean | null;
   workAuthorization: WorkAuthorization | null;
+  seniority: Seniority[];
+  source: Source;
+  /** The import O1 started, read in the background through O4 and checked on O6. */
+  importId: string | null;
+  baseResumeId: string | null;
   step: WizardStep;
 }
 
 export interface WizardApi {
   state: WizardState;
-  setGoals: (goals: Goal[]) => void;
-  setTargets: (targets: Partial<Pick<WizardState, "targetRoles" | "targetCompanies">>) => void;
-  setSource: (source: Source) => void;
-  setBaseResumeId: (id: string | null) => void;
+  setRoles: (targetRoles: string[], touched?: boolean) => void;
+  setSeniority: (seniority: Seniority[]) => void;
+  setLocation: (place: Partial<Pick<WizardState, "locations" | "remoteOk">>) => void;
   setWorkAuthorization: (value: WorkAuthorization | null) => void;
-  /** Saves this step's answers with the next server step, then advances. A failed save stays put and shows why. */
+  setImportId: (id: string | null) => void;
+  setBaseResumeId: (id: string | null) => void;
+  /** Runs the step's onNext work, sends the step's save (saveFor), then advances. A failure stays put and shows why. */
   next: () => Promise<void>;
   /**
-   * Work a step needs done when Continue is pressed, before the save (upload and paste make the base resume here).
+   * Work a step needs done when Continue is pressed, before the save (rules saves the preferences here).
    * It runs inside next(): Continue stays disabled while it runs, and its failure shows in the footer like a failed save.
    */
   onNext: (work: (() => Promise<void>) | null) => void;
-  /** Goes straight to that source's own step (the "Paste the text instead" links). Source and its steps are all the server's resume step, so nothing is saved. */
-  switchTo: (source: "upload" | "form" | "paste") => void;
-  /** Client side only: the server step is forward-only (D-30). */
+  /** O1's side links: the fill-in form or paste. Nothing is saved. */
+  switchTo: (source: "form" | "paste") => void;
+  /** Client side only, no request (AC-FLOW-3). */
   back: () => void;
-  skipStep: () => Promise<void>;
-  skipSetup: () => Promise<void>;
+  /** "Only need a resume?": goals build, step done, then the builder. */
+  buildOnly: () => Promise<void>;
 }
 
 /** Every step component takes this; Continue stays disabled until the step calls onReady(true). */
@@ -70,51 +82,18 @@ export function useWizard(): WizardApi {
   return api;
 }
 
-const SKIPPABLE: WizardStep[] = ["target", "rules"];
-/** Spec 4: the resume source is skippable too when interview is the only goal. */
-const skippable = (step: WizardStep, goals: Goal[]) =>
-  SKIPPABLE.includes(step) || (step === "source" && goals.length === 1 && goals[0] === "interview");
-export const rank = (step: string) => (ONBOARDING_STEPS as readonly string[]).indexOf(step);
 /** A step's own refusal from onNext work (a required answer is missing): its message shows in the footer as it is. */
 export class StepError extends Error {}
 const failure = (e: unknown) =>
   e instanceof ApiError || e instanceof StepError ? e.message : "Could not save your answers. Check your connection and try again.";
 
-/** /onboarding: opens at the first step whose data is missing (openAt), with saved answers prefilled. */
+/** /onboarding: opens where the data says (openAt, spec 4). A done user goes to /dashboard and nothing is sent. */
 export function Wizard() {
   const me = useMe();
   const profile = useProfile();
   const facts = useFacts();
 
-  if (me.data && profile.data && facts.data) {
-    const opened = openAt({
-      goals: me.data.goals,
-      targetRoles: me.data.targetRoles,
-      onboardingStep: me.data.onboardingStep,
-      hasConfirmedFacts: facts.data.some((f) => f.confirmed),
-      // Confirmed facts are not a resume (spec 5.3), and GET /resumes would create a default base as a side effect,
-      // so a base resume counts as made only once the server step is past confirm-facts.
-      hasBaseResume: rank(me.data.onboardingStep) > rank("confirm-facts"),
-      hasPreferences: profile.data.preferences != null,
-    });
-    // A reload mid-parse goes back to the import being read (spec 5.3a), and one mid-form to the form; the server step
-    // alone would reopen the source step.
-    const resumed =
-      opened.step !== "source"
-        ? null
-        : storedImport()
-          ? ({ step: "upload", source: "upload" } as const)
-          : formInProgress(me.data.user.id)
-            ? ({ step: "form", source: "form" } as const)
-            : null;
-    const workAuthorization = storedWorkAuthorization(me.data.user.id) ?? profile.data.preferences?.workAuthorization ?? null;
-    // Read once: the refetch after each save must not reset answers in progress.
-    return (
-      <Shell
-        initial={{ ...opened, ...resumed, targetRoles: me.data.targetRoles, targetCompanies: me.data.targetCompanies, baseResumeId: null, workAuthorization }}
-      />
-    );
-  }
+  if (me.data && profile.data && facts.data) return <Open me={me.data} profile={profile.data} facts={facts.data} />;
 
   const error = me.error ?? profile.error ?? facts.error;
   return (
@@ -137,6 +116,70 @@ export function Wizard() {
   );
 }
 
+const asList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
+
+/** Reads the data once: the refetch after each save must not move the wizard or reset answers in progress. */
+function Open({ me, profile, facts }: { me: Me; profile: Profile; facts: Fact[] }) {
+  const router = useRouter();
+  const [initial] = useState(() => {
+    const uid = me.user.id;
+    const prefs = profile.preferences;
+    const seniority = asList(readDraft(uid, "seniority"));
+    const remote = readDraft(uid, "remote");
+    const drafts = {
+      locations: asList(readDraft(uid, "locations")),
+      remoteOk: typeof remote === "boolean" ? remote : null,
+      workAuthorization: storedWorkAuthorization(uid),
+      seniority: seniority && SENIORITY_LEVELS.filter((s) => seniority.includes(s)),
+    };
+    const importId = storedImport();
+    const opened = openAt({
+      onboardingStep: me.onboardingStep,
+      formDraft: formInProgress(uid),
+      hasImport: !!importId,
+      factCount: facts.length,
+      hasConfirmedFacts: facts.some((f) => f.confirmed),
+      hasPreferences: prefs != null,
+      city: profile.city,
+      country: profile.country,
+      remoteDraft: drafts.remoteOk !== null,
+      workAuthDraft: drafts.workAuthorization !== null,
+      seniorityDraft: !!drafts.seniority?.length,
+      targetRoles: me.targetRoles,
+      name: me.user.name,
+    });
+    if (!opened) return null;
+    // Saved preferences are the user's own earlier answers (Back from O6 shows them); defaults never fill a field.
+    return {
+      ...opened,
+      goals: me.goals,
+      targetRoles: me.targetRoles,
+      targetCompanies: me.targetCompanies,
+      rolesTouched: me.targetRoles.length > 0,
+      locations: drafts.locations ?? prefs?.locations ?? [],
+      remoteOk: drafts.remoteOk ?? prefs?.remoteOk ?? null,
+      workAuthorization: drafts.workAuthorization ?? prefs?.workAuthorization ?? null,
+      seniority: drafts.seniority?.length ? drafts.seniority : (prefs?.seniority ?? []),
+      importId,
+      baseResumeId: storedBase(),
+    } satisfies WizardState;
+  });
+
+  useEffect(() => {
+    if (!initial) router.replace("/dashboard");
+  }, [initial, router]);
+
+  if (!initial)
+    return (
+      <Frame>
+        <div className="ob-stage">
+          <ListSkeleton rows={4} />
+        </div>
+      </Frame>
+    );
+  return <Shell initial={initial} userId={me.user.id} />;
+}
+
 /** Painting beside the column; the column reads first. The main landmark lives here, beside the brief's aside. */
 function Frame({ scene = 0, rows = [], action, children }: { scene?: number; rows?: BriefRow[]; action?: ReactNode; children: ReactNode }) {
   return (
@@ -155,9 +198,8 @@ function Frame({ scene = 0, rows = [], action, children }: { scene?: number; row
   );
 }
 
-function Shell({ initial }: { initial: WizardState }) {
+function Shell({ initial, userId }: { initial: WizardState; userId: string }) {
   const router = useRouter();
-  const me = useMe();
   const { save } = useOnboarding();
   const [state, setState] = useState(initial);
   const [dir, setDir] = useState<0 | 1 | -1>(0);
@@ -167,8 +209,9 @@ function Shell({ initial }: { initial: WizardState }) {
   const inFlight = useRef(false); // a double click lands before the disabled Continue renders
   const work = useRef<(() => Promise<void>) | null>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const parse = usePollImport(state.importId).data?.parseStatus;
 
-  const steps = stepsFor(state.goals, state.source);
+  const steps = stepsFor(state.source);
   const index = Math.max(0, steps.indexOf(state.step));
   const step = steps[index];
   const following = steps[index + 1];
@@ -181,38 +224,21 @@ function Shell({ initial }: { initial: WizardState }) {
     stage.current?.querySelector("h1")?.focus({ preventScroll: true });
   }, [step, dir]);
 
-  const go = (to: WizardStep, d: 1 | -1) => {
-    setState((s) => ({ ...s, step: to }));
+  const go = (to: WizardStep, d: 1 | -1, source = state.source) => {
+    setState((s) => ({ ...s, step: to, source }));
     setDir(d);
     setReady(false);
     setError(null);
   };
 
-  /**
-   * The wizard's goals when they differ from the saved ones, so the save after them carries them: a legacy account's
-   * implied Find (openAt), or goals picked and then skipped past with Skip setup.
-   */
-  const changedGoals = (): Pick<OnboardingUpdate, "goals"> => {
-    const saved = me.data?.goals ?? [];
-    const same = state.goals.length === saved.length && state.goals.every((g) => saved.includes(g));
-    return state.goals.length && !same ? { goals: state.goals } : {};
-  };
-
-  /** Skipping a step leaves its work undone (Skip this step on the rules saves no preferences). */
-  const advance = async (answers: Omit<OnboardingUpdate, "step">, skip = false) => {
-    // Skipping the source skips the resume step it chose too.
-    const to = skip ? steps.slice(index + 1).find((s) => s !== state.source) : following;
-    if (!to || inFlight.current) return;
+  /** One request at a time; a failure shows in the footer and nothing moves. */
+  const once = async (fn: () => Promise<void>) => {
+    if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      if (!skip) await work.current?.();
-      // Done saves its own step when it opens (the wizard can also open there), so going to it sends only the answers.
-      const body = { ...changedGoals(), ...answers, ...(to !== "done" && { step: serverStepFor(to) }) };
-      if (Object.keys(body).length) await save.mutateAsync(body);
-      if (skip && step === "source") setState((s) => ({ ...s, source: null }));
-      go(to, 1);
+      await fn();
     } catch (e) {
       setError(failure(e));
     } finally {
@@ -221,63 +247,71 @@ function Shell({ initial }: { initial: WizardState }) {
     }
   };
 
+  const send = async (body: OnboardingUpdate) => {
+    await save.mutateAsync(body);
+    if (body.goals) setState((s) => ({ ...s, goals: body.goals ?? s.goals }));
+  };
+
   const api: WizardApi = {
     state,
-    setGoals: (goals) => setState((s) => ({ ...s, goals })),
-    setTargets: (targets) => setState((s) => ({ ...s, ...targets })),
-    setSource: (source) => setState((s) => ({ ...s, source })),
-    setBaseResumeId: (baseResumeId) => setState((s) => ({ ...s, baseResumeId })),
-    setWorkAuthorization: (workAuthorization) => setState((s) => ({ ...s, workAuthorization })),
+    setRoles: (targetRoles, touched = true) => setState((s) => ({ ...s, targetRoles, rolesTouched: s.rolesTouched || touched })),
+    setSeniority: (seniority) => {
+      writeDraft(userId, "seniority", seniority.length ? seniority : null);
+      setState((s) => ({ ...s, seniority }));
+    },
+    setLocation: (place) => {
+      if (place.locations) writeDraft(userId, "locations", place.locations);
+      if (place.remoteOk !== undefined) writeDraft(userId, "remote", place.remoteOk);
+      setState((s) => ({ ...s, ...place }));
+    },
+    setWorkAuthorization: (workAuthorization) => {
+      writeSession(draftKey(userId, "work-auth"), WORK_AUTHORIZATIONS.find((w) => w === workAuthorization) ?? null);
+      setState((s) => ({ ...s, workAuthorization }));
+    },
+    setImportId: (importId) => {
+      storeImport(importId);
+      setState((s) => ({ ...s, importId }));
+    },
+    setBaseResumeId: (baseResumeId) => {
+      storeBase(baseResumeId);
+      setState((s) => ({ ...s, baseResumeId }));
+    },
     next: () =>
-      advance(
-        step === "goals"
-          ? { goals: state.goals }
-          : step === "target"
-            ? { targetRoles: state.targetRoles, targetCompanies: state.targetCompanies }
-            : {},
-      ),
+      once(async () => {
+        if (!following) return;
+        await work.current?.();
+        const body = saveFor(step, state);
+        if (body) await send(body);
+        go(following, 1);
+      }),
     onNext: (fn) => {
       work.current = fn;
     },
-    switchTo: (source) => {
-      setState((s) => ({ ...s, source }));
-      go(source, 1);
-    },
+    switchTo: (source) => go(source, 1, source),
     back: () => {
-      if (index > 0) go(steps[index - 1], -1);
+      if (step === "form" || step === "paste") go("upload", -1, "upload");
+      else if (index > 0) go(steps[index - 1], -1);
     },
-    skipStep: () => advance({}, true),
-    skipSetup: async () => {
-      setError(null);
-      try {
-        // Goals chosen stay, so the Overview checklist and the interview card still follow them; "look" only when none were.
-        const goals = state.goals.length || me.data?.goals.length ? changedGoals() : { goals: ["look" as const] };
-        await save.mutateAsync({ ...goals, step: "done" });
-        router.push("/dashboard");
-      } catch (e) {
-        setError(failure(e));
-      }
-    },
+    buildOnly: () =>
+      once(async () => {
+        await send(BUILD_ONLY);
+        router.push("/resume");
+      }),
   };
 
-  const rows = briefRows(state);
+  const skipSetup = () =>
+    once(async () => {
+      await send(skipBody(state.goals));
+      router.push("/dashboard");
+    });
+
+  const rows = briefRows(state, parse);
   const scene = Math.min(2, Math.round((index / (steps.length - 1)) * 2));
 
   return (
     <WizardContext value={api}>
-      <Frame
-        scene={scene}
-        rows={rows}
-        action={
-          // Setup is finished on Done: nothing is left to skip.
-          step === "done" ? null : (
-            <button type="button" className="ob-text-btn" disabled={pending} onClick={api.skipSetup}>
-              Skip setup
-            </button>
-          )
-        }
-      >
-        <Progress steps={steps} step={step} />
+      <Frame scene={scene} rows={rows} action={step === "done" ? null : <SkipSetup disabled={pending} onSkip={skipSetup} />}>
+        <Progress step={step} />
         {rows.length ? <p className="ob-phone-brief">Your brief: {rows.map((r) => r[1]).join(" · ")}</p> : null}
         {/* inert while saving: next() already captured this step's answers, so they must not change under it. */}
         <div ref={stage} key={step} className="ob-stage" inert={pending} data-dir={dir === 0 ? undefined : dir > 0 ? "next" : "back"}>
@@ -296,11 +330,6 @@ function Shell({ initial }: { initial: WizardState }) {
             Back
           </Button>
           <div className="ob-foot__end">
-            {skippable(step, state.goals) ? (
-              <button type="button" className="ob-text-btn" disabled={pending} onClick={api.skipStep}>
-                Skip this step
-              </button>
-            ) : null}
             {step !== "done" ? (
               <Button className="ob-next h-12 px-6 text-base" disabled={!ready || pending} onClick={api.next}>
                 Continue
@@ -314,13 +343,55 @@ function Shell({ initial }: { initial: WizardState }) {
   );
 }
 
+/** Copy SK.*: a native modal dialog (focus trap, Escape, inert page); focus starts on Keep going, the safe choice. */
+function SkipSetup({ disabled, onSkip }: { disabled: boolean; onSkip: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button type="button" className="ob-text-btn" disabled={disabled} onClick={() => dialog.current?.showModal()}>
+        Skip setup
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="ob-skip-title"
+        aria-describedby="ob-skip-body"
+        onClick={(e) => {
+          if (e.target === dialog.current) dialog.current.close();
+        }}
+        className="m-auto w-[min(28rem,calc(100vw-32px))] rounded-card bg-surface p-6 text-ink shadow-edge backdrop:bg-ink/40"
+      >
+        <h2 id="ob-skip-title" className="font-display text-[22px] leading-tight tracking-[-0.02em]">
+          Skip setup for now?
+        </h2>
+        <p id="ob-skip-body" className="mt-2 text-[15px] leading-relaxed text-body">
+          Nothing is matched until you add your resume, location and rules. You can finish from Overview.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" onClick={() => dialog.current?.close()}>
+            Keep going
+          </Button>
+          <Button
+            onClick={() => {
+              dialog.current?.close();
+              onSkip();
+            }}
+          >
+            Skip setup
+          </Button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 function StepBody({ step, onReady }: StepProps & { step: WizardStep }) {
-  if (step === "goals") return <GoalsStep onReady={onReady} />;
-  if (step === "target") return <TargetStep onReady={onReady} />;
-  if (step === "source") return <SourceStep onReady={onReady} />;
   if (step === "upload") return <UploadStep onReady={onReady} />;
-  if (step === "paste") return <PasteStep onReady={onReady} />;
   if (step === "form") return <FormStep onReady={onReady} />;
+  if (step === "paste") return <PasteStep onReady={onReady} />;
+  if (step === "location") return <LocationStep onReady={onReady} />;
+  if (step === "work-auth") return <WorkAuthStep onReady={onReady} />;
+  if (step === "target") return <TargetStep onReady={onReady} />;
   if (step === "rules") return <RulesStep onReady={onReady} />;
+  if (step === "check") return <CheckStep onReady={onReady} />;
   return <DoneStep />;
 }
