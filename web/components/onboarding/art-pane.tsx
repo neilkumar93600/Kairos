@@ -1,5 +1,6 @@
 import Image from "next/image";
-import type { Goal } from "@auto-career/shared";
+import type { ParseStatus, Seniority, WorkAuthorization } from "@auto-career/shared";
+import { AUTH_LABEL } from "@/components/dashboard/preferences/preferences-form";
 import type { Source } from "@/lib/onboarding/flow";
 
 const SCENES = [
@@ -8,23 +9,39 @@ const SCENES = [
   { src: "/landing/art/scene-c-noon-meadow.png", hour: "Noon" },
 ] as const;
 
-const GOAL_LABEL: Record<Goal, string> = { find: "Find and apply", build: "Build resume", interview: "Interview prep", look: "Look around" };
-const SOURCE_LABEL: Record<NonNullable<Source>, string> = {
-  upload: "Uploaded file",
-  form: "Filled in with Kairos",
-  paste: "Pasted text",
-  existing: "What you already added",
-};
+const SOURCE_LABEL: Record<Source, string> = { upload: "Uploaded file", form: "Filled in with Kairos", paste: "Pasted text" };
+/** The background parse, so O2 to O4 show how the read is going without blocking (spec O1). */
+const PARSE_LABEL: Record<ParseStatus, string> = { pending: "reading", parsing: "reading", parsed: "read", failed: "could not read it" };
+const level = (s: Seniority) => s[0].toUpperCase() + s.slice(1);
 
 export type BriefRow = [label: string, value: string];
 
+type Brief = {
+  source: Source;
+  importId: string | null;
+  locations: string[];
+  remoteOk: boolean | null;
+  workAuthorization: WorkAuthorization | null;
+  targetRoles: string[];
+  seniority: Seniority[];
+  targetCompanies: string[];
+};
+
 /** The answers so far, in the order the wizard asks for them. */
-export function briefRows(s: { goals: Goal[]; targetRoles: string[]; targetCompanies: string[]; source: Source }): BriefRow[] {
+export function briefRows(s: Brief, parse: ParseStatus | undefined): BriefRow[] {
   const rows: BriefRow[] = [];
-  if (s.goals.length) rows.push(["Goals", s.goals.map((g) => GOAL_LABEL[g]).join(", ")]);
-  if (s.targetRoles.length) rows.push(["Position", s.targetRoles.join(", ")]);
+  if (s.importId || s.source !== "upload") {
+    const status = s.importId ? PARSE_LABEL[parse ?? "pending"] : null;
+    rows.push(["Resume", status ? `${SOURCE_LABEL[s.source]}, ${status}` : SOURCE_LABEL[s.source]]);
+  }
+  if (s.locations.length || s.remoteOk !== null) {
+    const remote = s.remoteOk === null ? [] : [s.remoteOk ? "remote fine" : "no remote"];
+    rows.push(["Places", [s.locations.length ? s.locations.join(", ") : "Anywhere", ...remote].join(", ")]);
+  }
+  if (s.workAuthorization) rows.push(["Work authorization", AUTH_LABEL[s.workAuthorization]]);
+  if (s.targetRoles.length) rows.push(["Roles", s.targetRoles.join(", ")]);
+  if (s.seniority.length) rows.push(["Levels", s.seniority.map(level).join(", ")]);
   if (s.targetCompanies.length) rows.push(["Companies", s.targetCompanies.join(", ")]);
-  if (s.source) rows.push(["Resume", SOURCE_LABEL[s.source]]);
   return rows;
 }
 
