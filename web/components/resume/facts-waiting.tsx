@@ -43,7 +43,7 @@ export function FactsWaiting({
             </p>
             <ul className="flex flex-col gap-1 text-sm text-body">
               {waiting.slice(0, SHOWN).map((f) => (
-                <li key={f.id} className="truncate">
+                <li key={f.id} title={f.text} className="truncate">
                   {f.text}
                 </li>
               ))}
