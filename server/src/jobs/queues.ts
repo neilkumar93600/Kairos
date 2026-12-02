@@ -8,6 +8,7 @@ export const QUEUES = {
   pollBoards: "poll-boards",
   scoreMatches: "score-matches",
   scoreUser: "score-user",
+  rankUser: "rank-user",
   tailorApplication: "tailor-application",
   parseResume: "parse-resume",
   classifyEmail: "classify-email",
@@ -26,6 +27,11 @@ export interface JobData {
   "score-matches": { jobId: string; userIds?: string[]; attempt?: number } | { backfillUserId: string };
   /** Drains one chunk of the user's scoring lane (jobs/score-matches.ts). */
   "score-user": { userId: string };
+  /**
+   * Ranks one user's open jobs (services/ranking.ts), then, under RANKED_PICK, queues the best unscored ones for scoring:
+   * 'backfill' on preference save and first facts (today's remaining cap), 'rebalance' from the 00:10 UTC tick.
+   */
+  "rank-user": { userId: string; pick: "backfill" | "rebalance" };
   "tailor-application": { applicationId: string };
   /** One import (WP-17). `resumeProfileId` is the shape queued before WP-17; such a job is skipped (backfill-sources). */
   "parse-resume": { importId: string } | { resumeProfileId: string };
@@ -101,6 +107,8 @@ export const QUEUE_CONFIG: Record<QueueName, QueueConfig> = {
   "score-matches": { ...STANDARD, concurrency: 2 },
   // Model calls, one chunk of one user per job. 1,200 a minute never binds (03-fit-scoring 4); a safety net.
   "score-user": { ...STANDARD, concurrency: 4, limiter: { max: 1200, duration: MINUTE } },
+  // One rank at a time per worker process: up to 5,000 postings through F1 in pure CPU, yielding every 250 (T-017.2).
+  "rank-user": { ...STANDARD, concurrency: 1 },
   "tailor-application": { ...STANDARD, concurrency: 4 },
   "parse-resume": { ...STANDARD, concurrency: 2 },
   "classify-email": { ...STANDARD, concurrency: 4 },

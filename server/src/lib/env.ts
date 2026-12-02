@@ -270,6 +270,12 @@ const envSchema = z.object({
    */
   MATCHING_DAILY_CAP_MAX: z.coerce.number().int().min(0).max(1000).default(140),
   /**
+   * worker only (T-017.2, adr-002-ranked-browse.md). On: model scores are spent best-first from each user's ranked list (on
+   * preference save, first confirmed facts, and the 00:10 UTC pick), and a new posting fans out only to Pro and Max users.
+   * Off (0): the backfill and the fan-out to every plan exactly as before; the nightly rank still runs, it spends nothing.
+   */
+  RANKED_PICK: flag("1"),
+  /**
    * Comma-separated user ids that may use /api/admin (WP-27), on top of a verified email and a session under 15 minutes
    * old. Empty: the admin routes answer 404 to everyone. PAUSE_SCORING above stays a pause-only override of ops_flags.
    */

@@ -315,3 +315,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON outbox TO kairos_worker;
 GRANT SELECT ON credit_balances TO kairos_api, kairos_worker, kairos_readonly;
 GRANT UPDATE (updated_at) ON credit_balances TO kairos_api, kairos_worker;
 GRANT EXECUTE ON FUNCTION ensure_credit_balance(text) TO kairos_api, kairos_worker;
+
+-- Ranked jobs per user (T-017.2, migration 0035): derived from jobs, preferences and confirmed facts, rewritten whole by the
+-- worker's rank job (services/ranking.ts). The api only reads it for browse; the erasure cascade from "user" needs no grant.
+-- kairos_readonly and kairos_metrics read nothing here.
+GRANT SELECT ON user_job_ranks TO kairos_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_job_ranks TO kairos_worker;

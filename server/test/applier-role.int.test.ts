@@ -271,6 +271,8 @@ describe.skipIf(!hasTestDb)("ops/provision-roles.sql", () => {
       newsletter_subscribers: ["SIUD", "SUD", ""],
       // WP-26: both processes run the verifier; only the worker's retention deletes. Hashes and verdicts, nothing to read.
       verified_claims: ["SIU", "SIUD", ""],
+      // T-017.2: the worker's rank job rewrites a user's ranked list; the api only reads it for browse.
+      user_job_ranks: ["S", "SIUD", ""],
     };
     const ROLES = ["kairos_api", "kairos_worker", "kairos_readonly"] as const;
     const PRIVS = { S: "SELECT", I: "INSERT", U: "UPDATE", D: "DELETE" } as const;

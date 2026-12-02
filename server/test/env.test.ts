@@ -111,6 +111,14 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...base, STRIPE_AUTOMATIC_TAX: "yes" })).toThrow(/STRIPE_AUTOMATIC_TAX/);
   });
 
+  // T-017.2: the ranked pick is on unless set to 0 or false, which restores the backfill and the all-plans fan-out.
+  it("RANKED_PICK is on by default and reads 0/false as off", () => {
+    expect(parseEnv(base).RANKED_PICK).toBe(true);
+    expect(parseEnv({ ...base, RANKED_PICK: "0" }).RANKED_PICK).toBe(false);
+    expect(parseEnv({ ...base, RANKED_PICK: "false" }).RANKED_PICK).toBe(false);
+    expect(() => parseEnv({ ...base, RANKED_PICK: "off" })).toThrow(/RANKED_PICK/);
+  });
+
   it("reads STRIPE_WEBHOOK_SECRET_PREVIOUS for a secret roll", () => {
     expect(parseEnv(base).STRIPE_WEBHOOK_SECRET_PREVIOUS).toBeUndefined();
     expect(parseEnv({ ...base, STRIPE_WEBHOOK_SECRET_PREVIOUS: "whsec_old" }).STRIPE_WEBHOOK_SECRET_PREVIOUS).toBe("whsec_old");

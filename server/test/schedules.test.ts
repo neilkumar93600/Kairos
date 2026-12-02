@@ -59,6 +59,10 @@ describe("job schedules", () => {
     expect(byId["offer-pause-apply"]).toMatchObject({ queue: "maintenance", repeat: { every: 15 * 60_000 } });
   });
 
+  it("queues the nightly rank at 00:10 UTC (T-017.2)", () => {
+    expect(byId["rank-users"]).toMatchObject({ queue: "maintenance", repeat: { pattern: "10 0 * * *", tz: "UTC" } });
+  });
+
   it("an unknown maintenance job fails instead of passing silently", async () => {
     await expect(processMaintenance({ name: "nope" } as never)).rejects.toThrow(/nope/);
   });

@@ -479,6 +479,8 @@ Backfill specifics (`01-architecture.md` B.7.9): the first `matching.backfill_sy
 
 Rebalance purpose: recover the best pairs that per-run pacing dropped (a Starter user's hourly window can hold more survivors than the bucket allows), and pairs that a company cap blocked until a 30-day application aged out. It may use up to `matching.rebalance_cap_share` (25%) of the plan's `dailyScoringCap`, bypassing the bucket's burst limit but not the cap, the spend cap or the demand budget. It runs once per user per local day (`user_match_state.rebalanced_on`).
 
+> *[As built, T-017.2, 2026-12-02]* There is no lexical recall stage yet and no top `min(4 x K, 400)` cut: every job that passes the prefilter and the hard filters is ranked. The rank reads the newest 5,000 open jobs of active companies in the 30-day visible window (and the user's own imports), runs the gate and F1 on confirmed facts only, and stores the best 1,000 in `user_job_ranks` (section 5.6). Backfill and rebalance both pick from that list. The full-text recall stage of step 2 is deferred until there are about 20,000 open jobs, when the newest 5,000 stop covering the window. Rebalance is daily at 00:10 UTC for everyone, not at a local 06:00, and has no `rebalance_cap_share`; its share is in section 5.6.
+
 ### 5.5 Eligibility
 
 A user is scoring-eligible at tick time when every condition holds; the first failing condition is the `pausedReason` shown in `GET /api/usage/today` (section 17):
@@ -513,6 +515,19 @@ LIMIT 5000;
 ```
 
 The unread-matches pause (condition 9) is evaluated per user in step 3, since it needs the demand budget.
+
+### 5.6 The ranked pick and the cadence split (T-017.2, as built)
+
+What runs today on BullMQ, ahead of `candidatePage`. The decision record is `adr-002-ranked-browse.md`.
+
+1. **Rank (no model call).** The `rank-user` queue (concurrency 1 per worker process) runs `rankUser` (`server/src/services/ranking.ts`) for one user: the prefilter in its ranked variant (it keeps jobs whose match is `new` or `below_bar`, drops `queued`, `skipped` and `expired`, and keeps the user's unscored imports), `passesHardFilters`, then F1 on confirmed facts (at most 80, the scorer's own set) with no resume text. Order: the evidence key (Requirements Coverage points plus Keyword Match points, as earned, out of 70), then F1, then `visible_at` descending, then job id. The best 1,000 go to `user_job_ranks` in one upsert. Fact skills and words are computed once per rank; the loop yields every 250 postings. Measured: 2,000 postings x 60 facts in about 1 s on a laptop (test/ranking.test.ts).
+2. **Pick.** Under `RANKED_PICK` (default on) the same job then walks the list best-first and queues up to K pairs in the user's scoring lane. It skips a job that closed, that the user has a match for (an unscored import excepted), that fails the hard filters with today's preferences and company counts, or whose F1 is under the floor of section 7.2, which `scoreUser` enforces again, so no picked pair is dropped there. K is what today's `dailyScoringCap` has left. Selection `backfill` on preference save and first confirmed facts, `rebalance` from the daily tick.
+3. **Daily tick.** At 00:10 UTC the maintenance task `rank-users` only enqueues one `rank-user` job per scoring-eligible user (job id `rank-<user>-<YYYYMMDDHH>`), plans with the shortest `matchCadenceMinutes` first, then the larger cap: Max, Pro, Starter, Free. If the shed level drops the fit scorer later in the day, the paying plans were picked already. Ranking never runs inside the maintenance queue.
+4. **Cadence split.** A plan whose `matchCadenceMinutes` is 15 or less (Pro and Max in `shared/src/plans.ts`) keeps the fan-out of each new posting, and its daily pick takes at most `ceil(dailyScoringCap / 2)`, leaving the rest of the day's cap for new postings. Free and Starter (cadence 60) get no fan-out of new postings: their scores come only from the pick, best-first. A follow-up of a failed pair names its users and always reaches them, whatever the plan.
+5. **Activation.** Preference save and the first confirmed facts still queue the `score-matches` backfill job (`routes/profile.ts`); under `RANKED_PICK` it hands the user to the `rank-user` queue, which ranks and picks today's remaining cap at once, so a new Free user has pairs scored the same day.
+6. **Rollback.** `RANKED_PICK=0` on the worker restores the 4 x K backfill and the fan-out to every plan exactly; the nightly rank still runs and writes `user_job_ranks`, and picks nothing.
+
+Spend bound. The pick never adds to the cap; it decides which pairs the existing cap pays for. Per eligible user per day the scorer stays under the plan's `dailyModelSpendCapUsd` in `plans.ts`: Free at most $0.05 and Starter at most $0.20 (and `dailyScoringCap` pairs, under `MATCHING_DAILY_CAP_MAX`). Spending the whole cap every day is a change: under the fan-out a Free or Starter user's cap was spent only when enough new postings passed their gate. The baseline (today's spend per eligible user per plan, from `user_daily_usage.pipeline_usd`) is to be measured before and after the switch; no "no extra spend" claim is made.
 
 ---
 
@@ -676,6 +691,8 @@ export declare function computeF1(input: F1Input, opts?: F1Options): F1Result;  
 - `display` (the workspace fit route, the tailor, imports): unchanged; unconfirmed matches are reported as `unconfirmed` and earn nothing.
 - `prerank`: `has_fact` keywords score 1 (no resume text exists), and during cold start (section 16) requirements and keywords covered only by unconfirmed facts with `asserted_by = 'import'` earn half credit. Pre-rank output is never shown and never sent to a model, so this does not touch the truth lock.
 
+> *[T-017.2, 2026-12-02]* As built, pre-rank F1 uses confirmed facts only (no cold-start credit is implemented). A confirmed-only F1 may be shown, as coverage counts ("covers 4 of 6"), from `user_job_ranks.covered` and `total`: every point of it is a confirmed fact, so the truth rule of the display mode holds. Any cold-start credit for unconfirmed facts, if it is built, is pre-rank only and is never shown.
+
 Fact terms (`F1Input.facts[].terms`) are extracted once per user per `facts_version` with `extractTerms(text)` over the shared vocabulary and held in memory for the step.
 
 ### 7.2 The floor
@@ -701,6 +718,8 @@ Cost: about 1,000 calls a day at base (one per user on about a third of eligible
 ### 7.4 Ordering
 
 Within a run, admitted candidates are ordered by F1 descending, then by `visible_at` descending, then by job id (deterministic). Lexical rank decides only which jobs enter the run in backfill and rebalance (section 5.4); it is never added to F1 while embeddings are off.
+
+> *[T-017.2, 2026-12-02]* The ranked pick (section 5.6) orders by the evidence key first (requirement points plus keyword points, unscaled), then F1, then `visible_at` descending, then job id, so a posting judged on its title and seniority alone (F1 100 with nothing to cover) no longer tops the list. The floor of section 7.2 is unchanged and still taken on F1.
 
 ---
 
