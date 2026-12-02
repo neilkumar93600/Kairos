@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { SubmitChannel } from "@auto-career/shared";
 import { useApplicationActions } from "@/hooks/use-applications";
 import { ApiError } from "@/lib/api";
+import { useUpgradeDialog } from "../../shared/upgrade-dialog";
 import { Button } from "../../shared/button";
 import { Select } from "../../shared/field";
 
@@ -51,22 +52,29 @@ export function ChannelSelect({
   );
 }
 
+/** 402 not enough credits: the plan comparison opens on request (UpgradeDialog, never checkout); Billing stays linked. */
+function OutOfCredits({ message }: { message: string }) {
+  const upgrade = useUpgradeDialog();
+  return (
+    <p role="alert" className="text-sm text-bad">
+      Not approved. {message}.{" "}
+      <button type="button" className={inlineLink} onClick={() => upgrade.open()}>
+        Compare plans
+      </button>{" "}
+      or{" "}
+      <Link href="/billing" className={inlineLink}>
+        open Billing
+      </Link>
+      {upgrade.dialog}
+    </p>
+  );
+}
+
 /** Approve failures said plainly, with the way out: 402 not enough credits, 403 cloud plan. */
 export function ApproveError({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error instanceof ApiError ? error : null;
-  if (e?.status === 402) {
-    // TODO(T-016.8): open the shared UpgradeDialog (components/shared/upgrade-dialog.tsx) here, and from the queue's
-    // "not enough credits" line, once it merges. Until then both link to Billing.
-    return (
-      <p role="alert" className="text-sm text-bad">
-        Not approved. {e.message}.{" "}
-        <Link href="/billing" className={inlineLink}>
-          Get more credits
-        </Link>
-      </p>
-    );
-  }
+  if (e?.status === 402) return <OutOfCredits message={e.message} />;
   if (e?.status === 403 && e.code === "forbidden") {
     return (
       <p role="alert" className="text-sm text-bad">
