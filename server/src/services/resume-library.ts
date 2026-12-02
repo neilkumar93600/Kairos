@@ -262,30 +262,31 @@ async function documentFromFacts(tx: Db | Tx, userId: string, profileId: string,
 
 /**
  * The document a base nobody has edited should have now, or null to leave it as it is (T-017.3). An unedited base follows
- * all confirmed facts of its profile (05-api 9.2a). Unedited means both: no revision by the user since the last refill
- * (every save, restore, named version and AI review writes one; each refill writes a system one first), and sections
- * exactly what defaultResume makes from the facts they cite (a fact edited since or roles that moved since fail it too).
- * Fails closed: anything unsure stays as the user has it. Contact, design and headline are never touched.
- * A base that cites no fact at all is refilled even after user revisions, unless the user acted after an earlier refill
- * (an undo from History): every line cites a fact (INV-2), so it holds no words of the user's to lose, only empty
- * section frames (the founder's empty resume, built before any confirm).
+ * all confirmed facts of its profile (05-api 9.2a). Fails closed: anything unsure stays as the user has it. Contact,
+ * design and headline are never touched.
+ * - After a refill: a refill sets the row's updated_at to its system snapshot's created_at, and every write by the user
+ *   (save, restore, rename, design) moves updated_at. Any difference means the user acted since, so no refill. An
+ *   equality, not an order, so app and database clocks need not agree; and it does not depend on snapshot_resume
+ *   writing a user revision, which it skips for an edit within 10 minutes of the last one (appsec M2).
+ * - Before any refill: no user revision at all, and sections exactly what defaultResume makes from the facts they cite
+ *   (a fact edited since or roles that moved since fail it too). A base that cites no fact is refilled even after user
+ *   revisions: every line cites a fact (INV-2), so it holds no words of the user's to lose, only empty section frames
+ *   (the founder's empty resume, built before any confirm).
  * ponytail: a user who empties their whole resume on purpose before any refill gets it refilled, and can undo that.
  */
 async function rebuilt(tx: Db | Tx, userId: string, row: Row): Promise<ResumeInput | null> {
   if (row.kind !== "base") return null;
+  const system = sql`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'system')`;
   const [last] = await tx
     .select({
-      user: sql<string | null>`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'user')`,
-      system: sql<string | null>`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'system')`,
+      user: sql<number>`count(*) filter (where ${resumeRevisions.createdBy} = 'user')::int`,
+      refilled: sql<boolean>`${system} is not null`,
+      touched: sql<boolean>`(select r.updated_at from resumes r where r.id = ${row.id}) is distinct from ${system}`,
     })
     .from(resumeRevisions)
     .where(eq(resumeRevisions.resumeId, row.id));
-  const userAt = last?.user ? new Date(last.user).getTime() : null;
-  const systemAt = last?.system ? new Date(last.system).getTime() : null;
-  const actedSinceRefill = userAt !== null && (systemAt === null || userAt > systemAt);
-  const undidRefill = userAt !== null && systemAt !== null && userAt > systemAt;
   const cited = citedFactIds(row.document);
-  if (cited.size ? actedSinceRefill : undidRefill) return null;
+  if (last?.refilled ? last.touched : cited.size > 0 && (last?.user ?? 0) > 0) return null;
   const { rows, roles } = await factSources(tx, userId, row.resumeProfileId);
   if (cited.size) {
     const was = defaultResume(rows.filter((f) => cited.has(f.id)), row.document.contact, roles).sections;
@@ -310,8 +311,13 @@ export async function refreshFromFacts(userId: string, row: Row): Promise<Row> {
     const [locked] = await tx.select().from(resumes).where(and(eq(resumes.id, row.id), eq(resumes.userId, userId), isNull(resumes.archivedAt))).for("update");
     const document = locked ? await rebuilt(tx, userId, locked) : null;
     if (!locked || !document) return locked ?? row;
-    await tx.execute(sql`select snapshot_resume(${locked.id}::uuid, ${userId}, 'named', ${REFILL_NAME}, 'system')`);
-    const [saved] = await tx.update(resumes).set({ document, updatedAt: new Date() }).where(eq(resumes.id, locked.id)).returning();
+    const { rows: snap } = await tx.execute<{ id: string }>(sql`select snapshot_resume(${locked.id}::uuid, ${userId}, 'named', ${REFILL_NAME}, 'system') as id`);
+    // updated_at = the snapshot's created_at marks "nothing since this refill" (rebuilt reads it back).
+    const [saved] = await tx
+      .update(resumes)
+      .set({ document, updatedAt: sql`(select created_at from resume_revisions where id = ${snap[0]!.id}::uuid)` })
+      .where(eq(resumes.id, locked.id))
+      .returning();
     return saved!;
   });
 }
