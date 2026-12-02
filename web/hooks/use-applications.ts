@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { ApplicationAnswer, ApplicationStatus, ResumeLine, SubmitChannel, UpdateApplicationInput } from "@auto-career/shared";
+import type { ApplicationAnswer, ApplicationFit, ApplicationStatus, ResumeLine, SubmitChannel, UpdateApplicationInput } from "@auto-career/shared";
 import { useApiQuery } from "@/lib/use-api-query";
 import { api, patch, post } from "@/lib/api";
 
@@ -14,6 +14,8 @@ export interface ApplicationRow {
   failureReason: string | null;
   job: { id: string; title: string; location: string | null; applyUrl: string };
   company: { name: string; ats: string };
+  /** The user's own scored match for this job (T-016.2); null when there is none. Never filled in by the UI (INV-1). */
+  fit: ApplicationFit;
 }
 
 export interface ApplicationDetail {

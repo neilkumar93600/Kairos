@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Review queue" };
 export default function QueuePage() {
   return (
     <>
-      <PageTitle title="Review queue" body="Nothing is sent until you approve it. Open a draft to edit any answer or resume line." />
+      <PageTitle title="Review queue" body="Check each draft, edit anything, then approve it." />
       <QueueList />
     </>
   );

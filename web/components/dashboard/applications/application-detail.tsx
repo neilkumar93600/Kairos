@@ -13,6 +13,7 @@ import { PageTitle } from "../../shared/page-title";
 import { Skeleton } from "../../shared/skeleton";
 import { APPLICATION_STATUS, StatusWord } from "../../shared/status";
 import { ApplicationEditor, EditorSkeleton } from "../queue/application-editor";
+import { DraftFit } from "../queue/draft-fit";
 import { inlineLink } from "../queue/send-controls";
 import { ReceiptView } from "./receipt-view";
 
@@ -71,7 +72,14 @@ export function ApplicationDetailView() {
           </div>
         }
       />
-      {draft ? <ApplicationEditor key={data.application.id} detail={data} /> : <ReceiptView application={data.application} />}
+      {draft ? (
+        <div className="flex flex-col gap-6">
+          <DraftFit id={data.application.id} />
+          <ApplicationEditor key={data.application.id} detail={data} />
+        </div>
+      ) : (
+        <ReceiptView application={data.application} />
+      )}
     </>
   );
 }

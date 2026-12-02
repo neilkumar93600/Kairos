@@ -9,12 +9,13 @@ import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { Button, ButtonLink } from "../../shared/button";
 import { EmptyEm, EmptyState } from "../../shared/empty-state";
-import { postFans } from "@/content/blog-meta";
 import { ErrorNote } from "../../shared/error-note";
 import { Panel } from "../../shared/panel";
 import { Skeleton } from "../../shared/skeleton";
 import { ReceiptView } from "../applications/receipt-view";
+import { CARD_REASONS, FitRing } from "../matches/match-card";
 import { ApplicationEditor, EditorSkeleton } from "./application-editor";
+import { DraftFit, FitReasons, SampleDraft } from "./draft-fit";
 import { TrayArt } from "./empty-art";
 import { ApproveError, CHANNEL_LABEL, ChannelSelect, inlineLink, stickyAboveTabBar } from "./send-controls";
 
@@ -98,13 +99,13 @@ export function QueueList() {
           icon={TrayArt}
           large
           title={<>Your <EmptyEm>queue</EmptyEm> is empty</>}
-          body="Pick matches and press Prepare draft. Drafts land here for you to check and approve."
+          body="Pick matches and press Prepare application. Drafts wait here for your check."
           action={
             <ButtonLink href="/matches">
               See matches
             </ButtonLink>
           }
-          fan={postFans.review}
+          preview={{ caption: "This is what lands here. Nothing is sent until you approve it.", sample: <SampleDraft /> }}
         />
       </div>
     );
@@ -163,7 +164,9 @@ export function QueueList() {
                       <p className="text-sm text-faint">
                         {a.company.name} · {a.job.location ?? "Location not listed"}
                       </p>
+                      {a.fit?.reasons.length ? <FitReasons reasons={a.fit.reasons.slice(0, CARD_REASONS)} className="mt-1.5" /> : null}
                     </div>
+                    {a.fit ? <FitRing score={a.fit.score} size={40} /> : null}
                     <CaretRight aria-hidden size={16} weight="light" className={cn("shrink-0 text-icon", isOpen && "lg:text-ink")} />
                   </li>
                 );
@@ -256,7 +259,14 @@ function DraftPane({ id }: { id: string }) {
           </Link>
         </div>
       </header>
-      {data.application.status === "draft" ? <ApplicationEditor key={id} detail={data} /> : <ReceiptView application={data.application} />}
+      {data.application.status === "draft" ? (
+        <>
+          <DraftFit id={id} />
+          <ApplicationEditor key={id} detail={data} />
+        </>
+      ) : (
+        <ReceiptView application={data.application} />
+      )}
     </section>
   );
 }

@@ -7,7 +7,6 @@ import { useApplications, type ApplicationRow } from "@/hooks/use-applications";
 import { formatDate } from "@/lib/utils";
 import { ButtonLink } from "../../shared/button";
 import { EmptyEm, EmptyState } from "../../shared/empty-state";
-import { postFans } from "@/content/blog-meta";
 import { ErrorNote } from "../../shared/error-note";
 import { Panel } from "../../shared/panel";
 import { Skeleton } from "../../shared/skeleton";
@@ -25,6 +24,33 @@ function when(a: ApplicationRow) {
   if (a.submittedAt) return `Sent ${formatDate(a.submittedAt)}`;
   if (a.approvedAt) return `Approved ${formatDate(a.approvedAt)}`;
   return "";
+}
+
+// The applications empty-state preview (T-016.4 A-03..A-05): the real status words in the order a sent application takes.
+const STEPS = [
+  { status: "approved", caption: "You said yes." },
+  { status: "submitting", caption: "Kairos fills the form." },
+  { status: "submitted", caption: "The employer's form took it." },
+] as const;
+
+export function SampleStatusLine() {
+  return (
+    <div className="flex flex-col gap-4">
+      <ol className="grid gap-4 sm:grid-cols-3">
+        {STEPS.map(({ status, caption }, i) => {
+          const s = APPLICATION_STATUS[status];
+          return (
+            <li key={status} className="flex flex-col gap-1 border-t border-line pt-3">
+              <span className="text-xs text-faint tabular-nums">Step {i + 1}</span>
+              <StatusWord tone={s.tone}>{s.label}</StatusWord>
+              <span className="text-sm text-body">{caption}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="text-xs text-faint">One credit is used only at Submitted.</p>
+    </div>
+  );
 }
 
 function RowsSkeleton() {
@@ -73,9 +99,9 @@ function List() {
     return (
       <EmptyState
         title={<>No <EmptyEm>applications</EmptyEm> yet</>}
-        body="Approve a match and its application, with a receipt once sent, shows up here."
-        action={<ButtonLink href="/matches">Go to matches</ButtonLink>}
-        fan={postFans.review}
+        body="Approved drafts show up here, with a receipt once the employer's form accepts them."
+        action={<ButtonLink href="/queue">See review queue</ButtonLink>}
+        preview={{ caption: "After you approve, each application moves through three steps.", sample: <SampleStatusLine /> }}
       />
     );
 
