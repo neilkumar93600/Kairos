@@ -56,10 +56,10 @@ export function LeftPanel() {
       <Rail
         label="Editor panel"
         items={[
-          { label: "Open the editor panel", icon: <CaretLineRight size={20} weight="light" />, onClick: () => ws.setSide("left", true) },
-          { label: "Editor", icon: <PencilSimpleLine size={20} weight="light" />, onClick: () => open("editor") },
-          { label: `AI review, ${ws.pending.length} suggestions`, icon: <MagicWand size={20} weight="light" />, note: ws.pending.length || undefined, onClick: () => open("review") },
-          { label: "Layout", icon: <Rows size={20} weight="light" />, onClick: () => open("layout") },
+          { label: "Open the editor panel", short: "Open", icon: <CaretLineRight size={20} weight="light" />, onClick: () => ws.setSide("left", true) },
+          { label: "Editor", short: "Editor", icon: <PencilSimpleLine size={20} weight="light" />, onClick: () => open("editor") },
+          { label: `AI review, ${ws.pending.length} suggestions`, short: "Review", icon: <MagicWand size={20} weight="light" />, note: ws.pending.length || undefined, onClick: () => open("review") },
+          { label: "Layout", short: "Layout", icon: <Rows size={20} weight="light" />, onClick: () => open("layout") },
         ]}
       />
     );

@@ -31,10 +31,10 @@ export function RightPanel() {
       <Rail
         label="Check and job match panel"
         items={[
-          { label: "Open the side panel", icon: <CaretLineLeft size={20} weight="light" />, onClick: () => ws.setSide("right", true) },
-          { label: "Templates", icon: <SquaresFour size={20} weight="light" />, onClick: () => show("templates") },
-          { label: ws.check.score === null ? "Score, none yet" : `Score, ${ws.check.score} of 100`, icon: <ListChecks size={20} weight="light" />, note: ws.check.score ?? "…", onClick: () => show("check") },
-          { label: matchScore === undefined ? "Job match" : `Job match, ${matchScore} of 100`, icon: <Target size={20} weight="light" />, note: matchScore, onClick: () => show("match") },
+          { label: "Open the side panel", short: "Open", icon: <CaretLineLeft size={20} weight="light" />, onClick: () => ws.setSide("right", true) },
+          { label: "Templates", short: "Styles", icon: <SquaresFour size={20} weight="light" />, onClick: () => show("templates") },
+          { label: ws.check.score === null ? "Score, none yet" : `Score, ${ws.check.score} of 100`, short: "Score", icon: <ListChecks size={20} weight="light" />, note: ws.check.score ?? "…", onClick: () => show("check") },
+          { label: matchScore === undefined ? "Job match" : `Job match, ${matchScore} of 100`, short: "Match", icon: <Target size={20} weight="light" />, note: matchScore, onClick: () => show("match") },
         ]}
       />
     );
