@@ -7,12 +7,13 @@ import { useMatches, type Match } from "@/hooks/use-matches";
 import { FitRing } from "../matches/match-card";
 import { Skeleton } from "../../shared/skeleton";
 import { JobsRail } from "./jobs-rail";
+import { feedOf } from "../matches/jobs-feed";
 
 const TOP = 4;
 
 /** New matches, best fit first; unscored ones last. */
 export const topMatches = (matches: Match[], n = TOP) =>
-  matches.filter((m) => m.status === "new").sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, n);
+  feedOf(matches).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, n);
 
 /**
  * The app-wide right rail from xl (T-014; was the overview's and the jobs page's, T-012/T-013): where prepared

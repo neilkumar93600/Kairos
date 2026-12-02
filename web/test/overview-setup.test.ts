@@ -49,9 +49,9 @@ const m = (id: string, score: number | null, status: Match["status"] = "new") =>
   ({ id, score, status, reasons: [], createdAt: "", job: { id, title: id, location: null, remote: false, applyUrl: "", firstSeenAt: "" }, company: { name: "Co", ats: "lever" } }) as unknown as Match;
 
 describe("overview rail top matches", () => {
-  it("lists new matches only, best fit first, unscored last, four at most", () => {
+  it("lists new scored matches only (INV-1 second fence), best fit first, four at most", () => {
     const rows = [m("a", 70), m("b", 90, "queued"), m("c", null), m("d", 95), m("e", 80), m("f", 60), m("g", 75)];
     expect(topMatches(rows).map((r) => r.id)).toEqual(["d", "e", "g", "a"]);
-    expect(topMatches([m("c", null), m("a", 10)]).map((r) => r.id)).toEqual(["a", "c"]);
+    expect(topMatches([m("c", null), m("a", 10)]).map((r) => r.id)).toEqual(["a"]);
   });
 });

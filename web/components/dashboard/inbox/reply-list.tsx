@@ -71,7 +71,7 @@ function List() {
       <EmptyState
         title={<>No <EmptyEm>replies</EmptyEm> yet</>}
         body="Set up the forwarding filter in Settings. Confirmations, interview invites and rejections then land here, tagged to the right application."
-        action={<ButtonLink href="/settings">Open settings</ButtonLink>}
+        action={<ButtonLink href="/settings/forwarding">Set up forwarding</ButtonLink>}
       />
     );
 
