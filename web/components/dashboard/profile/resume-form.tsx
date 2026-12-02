@@ -1,100 +1,44 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useFacts, useProfileActions } from "@/hooks/use-profile";
+import { useState, type FormEvent } from "react";
+import { useMe } from "@/hooks/use-me";
+import { useOnboarding } from "@/hooks/use-onboarding";
 import { ApiError } from "@/lib/api";
 import { Button } from "../../shared/button";
 import { Field, Input, Textarea } from "../../shared/field";
-import { Skeleton } from "../../shared/skeleton";
-import { StatusWord } from "../../shared/status";
+import { rememberImport } from "../../shared/resume-upload";
 
 const MIN = 200;
-const POLL_MS = 3000;
-const SLOW_AFTER = 20; // polls, about a minute
-
-const idsOf = (facts: { id: string }[] | undefined) => (facts ?? []).map((f) => f.id).join();
 
 /**
- * v1 takes pasted resume text; PDF and DOCX extraction is milestone 2 in the implementation plan.
- * The API answers 202 and parses in the background, so after sending the form waits, re-reading facts and /me,
- * until the fact list changes. The onboarding flow advances on its own when /me reports the new step.
+ * The paste fallback behind "Paste the text instead". It sends the text as an import (POST /profile/imports, like the
+ * wizard's paste step) into the default resume profile, so it is never refused by the plan's profile count the way the
+ * old POST /profile/resumes was. The import's progress shows in ResumeUpload above; `onSent` closes this form.
  */
-export function ResumeForm() {
-  const qc = useQueryClient();
-  const facts = useFacts();
-  const { uploadResume } = useProfileActions();
+export function ResumeForm({ onSent }: { onSent: () => void }) {
+  const me = useMe();
+  const { startImport } = useOnboarding();
   const [error, setError] = useState<string | null>(null);
-  const [planLimit, setPlanLimit] = useState<string | null>(null);
   const [length, setLength] = useState(0);
-  // ponytail: the wait lives in component state, so a reload mid-parse shows the form again; add a resume
-  // status endpoint if that matters.
-  const [sentWith, setSentWith] = useState<string | null>(null);
-  const [polls, setPolls] = useState(0);
-  const current = idsOf(facts.data);
-  const waiting = sentWith !== null && current === sentWith;
-  const parsed = sentWith !== null && current !== sentWith;
-
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => {
-      setPolls((n) => n + 1);
-      void qc.invalidateQueries({ queryKey: ["facts"] });
-      void qc.invalidateQueries({ queryKey: ["me"] });
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [waiting, qc]);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const userId = me.data?.user.id;
+    if (!userId) return;
     const form = new FormData(e.currentTarget);
     const text = String(form.get("text"));
     const n = text.trim().length;
     if (n < MIN) return setError(`Paste the full resume text: at least ${MIN} characters, and this has ${n}.`);
     setError(null);
-    setPlanLimit(null);
-    const before = current;
-    uploadResume.mutate(
-      { name: String(form.get("name")) || "Main resume", text },
+    startImport.mutate(
+      { name: String(form.get("name")).trim() || "Main resume", text },
       {
-        onSuccess: () => {
-          setPolls(0);
-          setSentWith(before);
+        onSuccess: ({ importId }) => {
+          rememberImport(userId, importId);
+          onSent();
         },
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 403) return setPlanLimit(err.message);
-          setError(err instanceof ApiError ? err.message : "Could not save the resume. Try again.");
-        },
+        onError: (err) => setError(err instanceof ApiError ? err.message : "Could not send the text. Try again."),
       },
-    );
-  }
-
-  if (waiting) {
-    return (
-      <div role="status" aria-live="polite" className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <StatusWord tone="open" className="text-base font-medium">
-            Reading your resume
-          </StatusWord>
-          <p className="max-w-[60ch] text-sm text-body">
-            {polls >= SLOW_AFTER
-              ? "This is taking longer than usual. You can leave this page and come back; nothing is lost."
-              : "Usually about a minute. You can leave this page; the facts wait for you, unconfirmed."}
-          </p>
-        </div>
-        <ul aria-hidden className="flex flex-col">
-          {["w-3/4", "w-1/2", "w-2/3"].map((w) => (
-            <li key={w} className="flex items-center gap-4 border-t border-line py-4">
-              <div className="flex flex-1 flex-col gap-2">
-                <Skeleton className={`h-4 ${w}`} />
-                <Skeleton className="h-3 w-1/3" />
-              </div>
-              <Skeleton className="h-9 w-24 rounded-pill" />
-            </li>
-          ))}
-        </ul>
-      </div>
     );
   }
 
@@ -105,12 +49,6 @@ export function ResumeForm() {
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
-      {parsed ? (
-        <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-body">
-          <StatusWord tone="positive">Resume read</StatusWord>
-          Its facts are in your list, unconfirmed.
-        </p>
-      ) : null}
       <Field label="Name this resume" htmlFor="resume-name" hint="Useful when you keep one per role type.">
         <Input id="resume-name" name="name" defaultValue="Main resume" maxLength={80} />
       </Field>
@@ -129,18 +67,9 @@ export function ResumeForm() {
           placeholder="Paste everything: roles, projects, skills, education and certifications."
         />
       </Field>
-      {planLimit ? (
-        <p role="alert" className="rounded-input bg-sunk px-4 py-3 text-sm text-ink">
-          {planLimit.replace(/\.?$/, ".")}{" "}
-          <Link href="/billing" className="underline underline-offset-3 hover:text-body focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink">
-            Compare plans
-          </Link>{" "}
-          to keep more than one.
-        </p>
-      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="submit" disabled={uploadResume.isPending}>
-          {uploadResume.isPending ? "Saving…" : "Read my resume"}
+        <Button type="submit" disabled={startImport.isPending || !me.data}>
+          {startImport.isPending ? "Sending…" : "Read my resume"}
         </Button>
         <span className="text-sm text-faint">Nothing goes to an employer from here.</span>
       </div>

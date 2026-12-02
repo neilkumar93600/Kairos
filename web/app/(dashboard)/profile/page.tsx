@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
+import { AddResume } from "@/components/dashboard/profile/add-resume";
 import { ContactDetails } from "@/components/dashboard/profile/contact-details";
 import { FactList } from "@/components/dashboard/profile/fact-list";
 import { ProfileHeader } from "@/components/dashboard/profile/profile-header";
-import { ResumeForm } from "@/components/dashboard/profile/resume-form";
 import { ButtonLink } from "@/components/shared/button";
 import { Panel } from "@/components/shared/panel";
 
@@ -16,8 +16,8 @@ export default function ProfilePage() {
       <ContactDetails />
       <FactList
         emptyAction={
-          <ButtonLink href="#add-resume" variant="secondary" size="sm" className="relative after:absolute after:inset-x-0 after:-inset-y-1">
-            Paste a resume
+          <ButtonLink href="#add-resume" size="sm" className="relative after:absolute after:inset-x-0 after:-inset-y-1">
+            Upload your resume
           </ButtonLink>
         }
       />
@@ -27,9 +27,7 @@ export default function ProfilePage() {
         description="Each resume is read into new facts, unconfirmed, beside the ones you have."
         className="scroll-mt-8 lg:scroll-mt-[calc(var(--app-header-h)+1rem)]"
       >
-        <div className="max-w-3xl">
-          <ResumeForm />
-        </div>
+        <AddResume />
       </Panel>
     </div>
   );

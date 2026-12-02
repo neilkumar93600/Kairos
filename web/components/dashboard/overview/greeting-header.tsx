@@ -35,7 +35,7 @@ export function GreetingHeader() {
   else if (newMatches) next = { text: `${plural(newMatches, "new match", "new matches")} to look at.`, href: "/matches", cta: "See matches" };
 
   return (
-    <div className="mb-8 flex max-w-5xl flex-col justify-between gap-4 sm:flex-row sm:items-end lg:mb-10">
+    <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end lg:mb-10">
       <div className="flex min-w-0 flex-col gap-2">
         <h1 title={title} className="truncate font-display text-[28px] leading-[1.2] tracking-tight text-ink lg:text-[30px] xl:text-[32px]">
           {title}

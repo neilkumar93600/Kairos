@@ -6,9 +6,9 @@ import type { Me } from "@/hooks/use-me";
 import { ButtonLink } from "../../shared/button";
 import { Panel } from "../../shared/panel";
 import { cn } from "@/lib/utils";
+import type { Item } from "./resume-step";
 import "./setup-checklist.css";
 
-type Item = { title: string; hint: string; done: boolean; href: string; cta: string };
 /** A done item mid-sequence. No stage means settled: the final state, at the bottom of the list. */
 type Stage = "tick" | "strike";
 
@@ -17,41 +17,39 @@ const motionOK = () =>
   document.documentElement.dataset.motion !== "reduced" && matchMedia("(prefers-reduced-motion: no-preference)").matches;
 
 /**
- * Setup checklist from the goals (spec 7): the resume for Find or Build, done once a fact is confirmed; the fit rules for
- * Find, done once preferences are saved. Reply forwarding and the extension are left out: nothing the web receives can
+ * Setup checklist from the goals (spec 7): the resume for Find or Build (`resume`, its row from resumeItem: reading,
+ * failed, to check, done once a fact is confirmed); the fit rules for Find, done once preferences are saved. Reply forwarding and the extension are left out: nothing the web receives can
  * mark them done. No goals before Done counts as Find: an account from before the wizard (spec 7) or one that has not
  * answered yet, which "Continue setup" sends back to the wizard. Look or Interview alone lists nothing, so no panel. Once
  * the step is done (setup finished or skipped), /onboarding would start over at Goals, so the items go to Profile and
  * Preferences instead.
  */
-export function SetupChecklist({ me, hasFact, hasRules }: { me: Me; hasFact: boolean; hasRules: boolean }) {
+export function SetupChecklist({ me, resume, hasRules }: { me: Me; resume: Item; hasRules: boolean }) {
   const step = me.onboardingStep;
   const find = me.goals.includes("find") || (me.goals.length === 0 && step !== "done");
   const items: Item[] = [
-    find || me.goals.includes("build")
-      ? { title: "Add your resume", hint: "Upload it or fill it in. Tailoring only uses facts you confirmed.", done: hasFact, href: step === "done" ? "/profile" : "/onboarding", cta: "Add resume" }
-      : null,
-    find ? { title: "Save your fit rules", hint: "Matches only arrive for jobs that pass your bar.", done: hasRules, href: step === "done" ? "/preferences" : "/onboarding", cta: "Set fit rules" } : null,
+    find || me.goals.includes("build") ? resume : null,
+    find ? { key: "rules", title: "Save your fit rules", hint: "Matches only arrive for jobs that pass your bar.", done: hasRules, href: step === "done" ? "/preferences" : "/onboarding", cta: "Set fit rules" } : null,
   ].filter((i) => i !== null);
   const done = items.filter((i) => i.done).length;
 
   // Items done on first render start settled. One that turns done later (a refetch) is announced and, with motion
   // on, runs tick -> strike -> settle; each stage starts from the previous one's animationend.
-  const doneKey = items.filter((i) => i.done).map((i) => i.title).join("|");
+  const doneKey = items.filter((i) => i.done).map((i) => i.key).join("|");
   const [seen, setSeen] = useState(doneKey);
   const [stages, setStages] = useState<Partial<Record<string, Stage>>>({});
   const [said, setSaid] = useState("");
   if (seen !== doneKey) {
     setSeen(doneKey);
     const was = seen.split("|");
-    const fresh = items.filter((i) => i.done && !was.includes(i.title));
+    const fresh = items.filter((i) => i.done && !was.includes(i.key));
     if (fresh.length) setSaid(fresh.map((i) => `${i.title} done`).join(". "));
     const animate = fresh.length > 0 && motionOK();
     setStages(
       Object.fromEntries(
         items.flatMap((i) => {
-          const s = fresh.includes(i) ? (animate ? "tick" : undefined) : stages[i.title];
-          return i.done && s ? [[i.title, s]] : [];
+          const s = fresh.includes(i) ? (animate ? "tick" : undefined) : stages[i.key];
+          return i.done && s ? [[i.key, s]] : [];
         }),
       ),
     );
@@ -60,11 +58,11 @@ export function SetupChecklist({ me, hasFact, hasRules }: { me: Me; hasFact: boo
   const list = useRef<HTMLUListElement>(null);
   const before = useRef<Map<string | undefined, number> | null>(null);
 
-  function onAnimationEnd(title: string, name: string) {
+  function onAnimationEnd(key: string, name: string) {
     if (name !== "kx-check-draw" && name !== "kx-check-strike") return;
     const motion = motionOK(); // re-checked: motion switched off mid-sequence jumps straight to settled
     if (name === "kx-check-draw" && motion) {
-      setStages((s) => ({ ...s, [title]: "strike" }));
+      setStages((s) => ({ ...s, [key]: "strike" }));
       return;
     }
     if (motion && list.current) {
@@ -72,7 +70,7 @@ export function SetupChecklist({ me, hasFact, hasRules }: { me: Me; hasFact: boo
     }
     setStages((s) => {
       const next = { ...s };
-      delete next[title];
+      delete next[key];
       return next;
     });
   }
@@ -89,7 +87,7 @@ export function SetupChecklist({ me, hasFact, hasRules }: { me: Me; hasFact: boo
     }
   }, [stages]);
 
-  const settled = (i: Item) => i.done && !stages[i.title];
+  const settled = (i: Item) => i.done && !stages[i.key];
   const rows = [...items].sort((a, b) => Number(settled(a)) - Number(settled(b)));
   const show = done < items.length || Object.keys(stages).length > 0;
 
@@ -109,14 +107,14 @@ export function SetupChecklist({ me, hasFact, hasRules }: { me: Me; hasFact: boo
           </div>
           <ul ref={list}>
             {rows.map((i) => {
-              const stage = stages[i.title];
+              const stage = stages[i.key];
               return (
                 <li
-                  key={i.title}
-                  data-key={i.title}
+                  key={i.key}
+                  data-key={i.key}
                   data-done={i.done || undefined}
                   data-stage={stage}
-                  onAnimationEnd={(e) => onAnimationEnd(i.title, e.animationName)}
+                  onAnimationEnd={(e) => onAnimationEnd(i.key, e.animationName)}
                   className="kx-check flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-6 py-3"
                 >
                   <svg aria-hidden viewBox="0 0 24 24" className="size-6 shrink-0">
