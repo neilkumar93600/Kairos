@@ -19,7 +19,6 @@ import { GateArt } from "../queue/empty-art";
 import { apiMessage, inlineLink } from "../queue/send-controls";
 import { JobDrawer } from "./job-drawer";
 import { JobUrlImport } from "./job-url-import";
-import { JobsRail } from "./jobs-rail";
 import { MatchCard, type CardAction } from "./match-card";
 import { FILTER_KEYS, FILTER_LABEL, feedOf, NO_FILTERS, optionsFor, passes, searchHit, SORTS, sortFeed, type FilterKey, type FilterOption, type Filters } from "./jobs-feed";
 
@@ -237,7 +236,7 @@ function Matches() {
             {notice ? <NoticeText notice={notice} /> : null}
           </p>
 
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="grid items-start gap-6">
             <div className="flex min-w-0 flex-col gap-4">
               {shown.length ? (
                 <>
@@ -283,7 +282,6 @@ function Matches() {
                 />
               )}
             </div>
-            <JobsRail />
           </div>
         </>
       )}
@@ -437,7 +435,7 @@ function MatchListSkeleton() {
           <Skeleton key={i} className={`h-11 rounded-pill ${w}`} />
         ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid gap-6">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {Array.from({ length: 4 }, (_, i) => (
             <div key={i} className="glass-panel flex flex-col gap-4 rounded-card p-6">
@@ -455,7 +453,6 @@ function MatchListSkeleton() {
             </div>
           ))}
         </div>
-        <Skeleton className="h-64 w-full rounded-card" />
       </div>
     </div>
   );

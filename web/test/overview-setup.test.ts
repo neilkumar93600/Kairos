@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Match } from "@/hooks/use-matches";
 import { resumeItem, resumeState } from "@/components/dashboard/overview/resume-step";
-import { topMatches } from "@/components/dashboard/overview/overview-rail";
+import { topMatches } from "@/components/dashboard/rail/app-rail";
 
 const fact = (confirmed: boolean) => ({ confirmed });
 

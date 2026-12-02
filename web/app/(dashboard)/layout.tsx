@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AppRailAside } from "@/components/dashboard/rail/app-rail";
 import { AppCommand } from "@/components/layout/app-command";
 import { AppRouteFocus } from "@/components/layout/app-route-focus";
 import { AppTabBar, AppTabBarStatic } from "@/components/layout/app-tab-bar";
@@ -37,7 +38,16 @@ export default function DashboardLayout({ children }: LayoutProps<"/">) {
               tabIndex={-1}
               className="flex-1 px-4 pt-8 pb-[calc(var(--app-tabbar-h)+2rem)] outline-none sm:px-6 lg:px-10 [&_h1:focus]:outline-none"
             >
-              <div className="mx-auto w-full max-w-[1600px]">{children}</div>
+              {/* From xl the app rail sits beside every page but the queue and resume workspaces (T-014). It reads the
+                  URL, so it renders inside Suspense like the sidebar nav. ponytail: below xl it is hidden by CSS but
+                  still mounted, so its applications and matches queries run on phones too (matches is shared with the
+                  nav badges); gate it on a media query if that cost ever shows. */}
+              <div className="mx-auto flex w-full max-w-[1600px] items-start gap-6">
+                <div className="min-w-0 flex-1">{children}</div>
+                <Suspense fallback={null}>
+                  <AppRailAside />
+                </Suspense>
+              </div>
             </main>
           </div>
         </div>

@@ -63,7 +63,7 @@ export function SignInMethods() {
     setBusy(m.id);
     // Success navigates to the provider; only a failure resolves here.
     const { error: err } = await authClient
-      .linkSocial({ provider: m.id, callbackURL: "/settings", errorCallbackURL: "/settings" })
+      .linkSocial({ provider: m.id, callbackURL: "/settings/sign-in", errorCallbackURL: "/settings/sign-in" })
       .catch(() => ({ error: { status: 0, code: undefined as string | undefined } }));
     if (!err) return;
     setBusy(null);

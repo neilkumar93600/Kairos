@@ -14,11 +14,11 @@ const GROUPS: { title: string; note: string; href: string; statuses: Application
 
 const SHOWN = 2;
 
-/** Right rail of the jobs page (T-012): where prepared applications stand, each group linking to where it is handled. */
+/** Where prepared applications stand, each group linking to where it is handled (T-012; in the app rail since T-014). */
 export function JobsRail() {
   const { data, isLoading } = useApplications();
   return (
-    <aside aria-label="Your applications" className="glass-panel flex flex-col rounded-card p-2">
+    <section aria-label="Your applications" className="glass-panel flex flex-col rounded-card p-2">
       {GROUPS.map((g) => {
         const rows = (data ?? []).filter((a) => g.statuses.includes(a.status));
         return (
@@ -38,7 +38,7 @@ export function JobsRail() {
           </Link>
         );
       })}
-    </aside>
+    </section>
   );
 }
 

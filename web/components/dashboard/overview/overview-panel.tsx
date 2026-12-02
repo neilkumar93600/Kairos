@@ -16,13 +16,12 @@ import { Skeleton } from "../../shared/skeleton";
 import { EmptyEm, EmptyState } from "../../shared/empty-state";
 import { useLatestImport } from "../../shared/resume-upload";
 import { InterviewCard } from "./interview-card";
-import { OverviewRail } from "./overview-rail";
 import { resumeItem } from "./resume-step";
 import { SetupChecklist } from "./setup-checklist";
 import { SubmittedChart } from "./submitted-chart";
 
-/** One column below xl; from xl the main column and a 20rem right rail, so wide screens carry no empty column (T-013). */
-const GRID = "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]";
+/** One column; the right rail from xl is the dashboard layout's, shared by every page (T-014). */
+const GRID = "min-w-0";
 
 /**
  * One big figure, one link (Synthex layer): a small Deep Ash label over a large light numeral. `undefined` is still
@@ -87,7 +86,6 @@ export function OverviewPanel() {
           <Skeleton className="h-96 w-full rounded-card" />
           <Skeleton className="h-56 w-full rounded-card" />
         </div>
-        <Skeleton className="h-96 w-full rounded-card max-xl:hidden" />
       </div>
     );
 
@@ -160,9 +158,6 @@ export function OverviewPanel() {
           )}
         </Panel>
       </div>
-      <aside aria-label="Applications and top matches" className="max-xl:hidden xl:sticky xl:top-[calc(var(--app-header-h)+1rem)]">
-        <OverviewRail matches={matches.data} error={matches.error} />
-      </aside>
     </div>
   );
 }
