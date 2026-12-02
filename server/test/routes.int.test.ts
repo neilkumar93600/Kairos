@@ -487,6 +487,8 @@ describe.skipIf(!hasTestDb)("routes and workers against Postgres", () => {
       const feed = await request(app).get("/api/matches");
       expect(feed.status).toBe(200);
       expect(feed.body.matches.map((m: { id: string }) => m.id)).toEqual([stored!.id]);
+      // The jobs page filters read these (T-012); present as keys even when the board gave no hint.
+      expect(Object.keys(feed.body.matches[0].job)).toEqual(expect.arrayContaining(["seniorityHint", "salaryMinUsd", "salaryMaxUsd", "sponsorshipHint", "department"]));
       expect(scoreFit).toHaveBeenCalledTimes(2);
 
       // Scored now: a third import pays nothing.

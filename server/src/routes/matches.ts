@@ -24,7 +24,12 @@ matchesRouter.get("/", async (req, res) => {
       status: matches.status,
       createdAt: matches.createdAt,
       cursorTs: tsKey(jobs.firstSeenAt),
-      job: { id: jobs.id, title: jobs.title, location: jobs.location, remote: jobs.remote, applyUrl: jobs.applyUrl, firstSeenAt: jobs.firstSeenAt },
+      // Hints feed the jobs page's Level, Pay and visa filters (T-012); all nullable job columns.
+      job: {
+        id: jobs.id, title: jobs.title, location: jobs.location, remote: jobs.remote, applyUrl: jobs.applyUrl, firstSeenAt: jobs.firstSeenAt,
+        seniorityHint: jobs.seniorityHint, salaryMinUsd: jobs.salaryMinUsd, salaryMaxUsd: jobs.salaryMaxUsd,
+        sponsorshipHint: jobs.sponsorshipHint, department: jobs.department,
+      },
       company: { name: companies.name, ats: companies.ats },
     })
     .from(matches)
