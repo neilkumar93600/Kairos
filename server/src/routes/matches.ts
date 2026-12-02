@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client";
 import { applications, companies, facts, jobs, matches, profiles } from "../db/schema";
@@ -91,6 +91,8 @@ matchesRouter.get("/summary", async (req, res) => {
 });
 
 // Skip and queue are the user's decisions: matches_status_guard admits them only from the user actor (02-database 8.3).
+// A pipeline match under the bar cannot be skipped (404, T-017.3 appsec M1): 'skipped' would launder it past the fit gate
+// (INV-1). The web offers no Skip on those rows; a pasted link (manual_url) under the bar stays the user's to skip.
 matchesRouter.post("/:id/skip", async (req, res) => {
   const id = parseParam(z.uuid(), req.params.id);
   const [match] = await db().transaction(async (tx) => {
@@ -98,7 +100,7 @@ matchesRouter.post("/:id/skip", async (req, res) => {
     return tx
       .update(matches)
       .set({ status: "skipped" })
-      .where(and(eq(matches.id, id), eq(matches.userId, currentUser(req).id)))
+      .where(and(eq(matches.id, id), eq(matches.userId, currentUser(req).id), or(ne(matches.status, "below_bar"), eq(matches.source, "manual_url"))))
       .returning({ id: matches.id });
   });
   if (!match) throw notFound("Match");

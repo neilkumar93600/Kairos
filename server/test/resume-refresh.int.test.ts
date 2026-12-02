@@ -108,7 +108,8 @@ describe.skipIf(!hasTestDb)("the base resume follows confirmed facts (T-017.3)",
     expect(texts(out)).toContain("SQL");
     expect((await request(app).get(`/api/resumes/${baseId}/new-facts`)).body).toEqual({ factIds: [] });
     const reasons = (await request(app).get(`/api/resumes/${baseId}/revisions`)).body.revisions.map((r: { reason: string }) => r.reason);
-    expect(reasons).toContain("edit");
+    // The edits within 10 minutes of the refill fold into its snapshot (snapshot_resume's coalescing), which holds the state before both.
+    expect(reasons).toEqual(["named"]);
   });
 
   it("does not offer a fact confirmed before the resume was made that the user took off it", async () => {
@@ -139,6 +140,39 @@ describe.skipIf(!hasTestDb)("the base resume follows confirmed facts (T-017.3)",
     const out = await read();
     expect(texts(out)).toEqual(expect.arrayContaining(["SQL", "Built a carrier scorecard app"]));
     expect(out.density).toBe("compact");
+  });
+
+  it("each refill is a named system revision History can undo; a read with nothing to refill writes none (CEO S2)", async () => {
+    const revisions = async () =>
+      (await tdb.select().from(schema.resumeRevisions).where(eq(schema.resumeRevisions.resumeId, baseId))).map((r) => ({ id: r.id, name: r.name, createdBy: r.createdBy, document: r.document }));
+    const sql1 = await fact(me.id, "skill", "SQL", false);
+    await read();
+    expect(await revisions()).toEqual([]);
+
+    await confirm([sql1.id]);
+    expect(texts(await read())).toEqual(["SQL"]);
+    const [snap] = await revisions();
+    expect(snap).toMatchObject({ name: "Before Kairos added your confirmed facts", createdBy: "system" });
+    expect(texts(snap!.document as ResumeInput)).toEqual([]);
+    await read();
+    await read("/api/resume");
+    expect(await revisions()).toHaveLength(1);
+
+    // Still unedited (only system revisions): it keeps following the facts, one revision per refill.
+    const app1 = await fact(me.id, "project", "Built a carrier scorecard app", false);
+    await confirm([app1.id]);
+    expect(texts(await read())).toEqual(expect.arrayContaining(["SQL", "Built a carrier scorecard app"]));
+    expect(await revisions()).toHaveLength(2);
+
+    // Undo from History: restore the first snapshot. The empty resume stays empty on later reads, and a fact confirmed
+    // after that is offered through Add instead of refilling.
+    expect((await request(app).post(`/api/resumes/${baseId}/revisions/${snap!.id}/restore`)).status).toBe(200);
+    expect(texts(await read())).toEqual([]);
+    const late = await fact(me.id, "skill", "Python", false);
+    await confirm([late.id]);
+    expect(texts(await read())).toEqual([]);
+    const offered = (await request(app).get(`/api/resumes/${baseId}/new-facts`)).body.factIds as string[];
+    expect(offered).toEqual(expect.arrayContaining([late.id, sql1.id, app1.id]));
   });
 
   it("never places another user's facts, and another user's resume is a 404 (INV-11)", async () => {

@@ -236,7 +236,8 @@ export async function snapshotBeforeAi(userId: string, id: string): Promise<void
   const [recent] = await db()
     .select({ id: resumeRevisions.id })
     .from(resumeRevisions)
-    .where(and(eq(resumeRevisions.resumeId, id), sql`${resumeRevisions.createdAt} > now() - interval '10 minutes'`))
+    // A refill's system snapshot holds the document from before the refill, not the one the AI is about to review.
+    .where(and(eq(resumeRevisions.resumeId, id), eq(resumeRevisions.createdBy, "user"), sql`${resumeRevisions.createdAt} > now() - interval '10 minutes'`))
     .limit(1);
   if (!recent) await db().execute(sql`select snapshot_resume(${id}::uuid, ${userId}, 'before_ai', null, 'user')`);
 }
@@ -260,22 +261,33 @@ async function documentFromFacts(tx: Db | Tx, userId: string, profileId: string,
 }
 
 /**
- * The document a base nobody has edited should have now, or null to leave it as it is (T-017.3). Unedited means both:
- * no revision at all (every save, restore, named version and AI review writes one first, and a resume's revisions are
- * never all pruned), and sections exactly what defaultResume makes from the facts they cite (for rows older than
- * revisions; a fact edited since or roles that moved since fail it too). Fails closed: anything unsure stays as the user
- * has it. Contact, design and headline are never touched.
- * A base that cites no fact at all is refilled whatever its history: every line cites a fact (INV-2), so it holds no
- * words of the user's to lose, only empty section frames (the founder's empty resume, built before any confirm).
- * ponytail: a user who empties their whole resume on purpose gets it refilled; a "keep it empty" flag if anyone asks.
+ * The document a base nobody has edited should have now, or null to leave it as it is (T-017.3). An unedited base follows
+ * all confirmed facts of its profile (05-api 9.2a). Unedited means both: no revision by the user since the last refill
+ * (every save, restore, named version and AI review writes one; each refill writes a system one first), and sections
+ * exactly what defaultResume makes from the facts they cite (a fact edited since or roles that moved since fail it too).
+ * Fails closed: anything unsure stays as the user has it. Contact, design and headline are never touched.
+ * A base that cites no fact at all is refilled even after user revisions, unless the user acted after an earlier refill
+ * (an undo from History): every line cites a fact (INV-2), so it holds no words of the user's to lose, only empty
+ * section frames (the founder's empty resume, built before any confirm).
+ * ponytail: a user who empties their whole resume on purpose before any refill gets it refilled, and can undo that.
  */
 async function rebuilt(tx: Db | Tx, userId: string, row: Row): Promise<ResumeInput | null> {
   if (row.kind !== "base") return null;
+  const [last] = await tx
+    .select({
+      user: sql<string | null>`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'user')`,
+      system: sql<string | null>`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'system')`,
+    })
+    .from(resumeRevisions)
+    .where(eq(resumeRevisions.resumeId, row.id));
+  const userAt = last?.user ? new Date(last.user).getTime() : null;
+  const systemAt = last?.system ? new Date(last.system).getTime() : null;
+  const actedSinceRefill = userAt !== null && (systemAt === null || userAt > systemAt);
+  const undidRefill = userAt !== null && systemAt !== null && userAt > systemAt;
   const cited = citedFactIds(row.document);
+  if (cited.size ? actedSinceRefill : undidRefill) return null;
   const { rows, roles } = await factSources(tx, userId, row.resumeProfileId);
   if (cited.size) {
-    const [revised] = await tx.select({ id: resumeRevisions.id }).from(resumeRevisions).where(eq(resumeRevisions.resumeId, row.id)).limit(1);
-    if (revised) return null;
     const was = defaultResume(rows.filter((f) => cited.has(f.id)), row.document.contact, roles).sections;
     if (!isDeepStrictEqual(was, row.document.sections)) return null;
   }
@@ -283,10 +295,14 @@ async function rebuilt(tx: Db | Tx, userId: string, row: Row): Promise<ResumeInp
   return isDeepStrictEqual(sections, row.document.sections) ? null : { ...row.document, sections };
 }
 
+/** The History name of the document as it was before an automatic refill. */
+export const REFILL_NAME = "Before Kairos added your confirmed facts";
+
 /**
  * A base resume nobody has edited follows the confirmed facts (T-017.3): built when 3 facts were confirmed, it gains the
- * other 29 once they are. Only confirmed facts, so the truth lock holds by construction; no revision, since nothing of
- * the user's is replaced. Rechecked under a row lock, so an edit saved meanwhile wins.
+ * other 29 once they are. Only confirmed facts, so the truth lock holds by construction. A named system revision of the
+ * document as it was comes first, so History can undo the refill; a read with nothing to refill writes nothing.
+ * Rechecked under a row lock, so an edit saved meanwhile wins.
  */
 export async function refreshFromFacts(userId: string, row: Row): Promise<Row> {
   if (!(await rebuilt(db(), userId, row))) return row;
@@ -294,6 +310,7 @@ export async function refreshFromFacts(userId: string, row: Row): Promise<Row> {
     const [locked] = await tx.select().from(resumes).where(and(eq(resumes.id, row.id), eq(resumes.userId, userId), isNull(resumes.archivedAt))).for("update");
     const document = locked ? await rebuilt(tx, userId, locked) : null;
     if (!locked || !document) return locked ?? row;
+    await tx.execute(sql`select snapshot_resume(${locked.id}::uuid, ${userId}, 'named', ${REFILL_NAME}, 'system')`);
     const [saved] = await tx.update(resumes).set({ document, updatedAt: new Date() }).where(eq(resumes.id, locked.id)).returning();
     return saved!;
   });

@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/client";
@@ -54,9 +55,12 @@ describe.skipIf(!hasTestDb)("tailoring respects the fit gate (INV-1)", () => {
       .insert(schema.jobs)
       .values({ companyId: company!.id, externalId: String(n), title: "Data Analyst", descriptionText: "SQL.", applyUrl: `https://job-boards.greenhouse.io/sample-co-${n}/jobs/${n}` })
       .returning();
-    await tdb.insert(schema.matches).values({ userId: me.id, jobId: job!.id, passedFilters: true, score: match.status === "below_bar" ? 40 : 85, selection: match.source === "manual_url" ? "import" : "ranked", ...match });
+    await tdb
+      .insert(schema.matches)
+      .values({ userId: me.id, jobId: job!.id, passedFilters: true, score: match.status === "below_bar" ? 40 : 85, selection: match.source === "manual_url" ? "import" : "ranked", ...match });
     return job!.id;
   };
+  const matchOf = async (jobId: string) => (await tdb.select().from(schema.matches).where(eq(schema.matches.jobId, jobId)))[0]!;
 
   it("a feed match below the bar: tailor and job suggestions are 404 with no model call; its fit still reads", async () => {
     const jobId = await jobWith({ status: "below_bar", source: "pipeline" });
@@ -77,5 +81,33 @@ describe.skipIf(!hasTestDb)("tailoring respects the fit gate (INV-1)", () => {
       expect(res.status, JSON.stringify(match)).toBe(200);
     }
     expect(tailorResume).toHaveBeenCalledTimes(2);
+  });
+
+  it("a below_bar row moved on (skipped, expired) is still not a way in: the allowlist is new, queued or manual_url (appsec M1)", async () => {
+    for (const status of ["skipped", "expired"] as const) {
+      const jobId = await jobWith({ status: "below_bar", source: "pipeline" });
+      // The database as the system or an old skip left it; the API no longer makes the skipped one (next test).
+      await tdb.update(schema.matches).set({ status }).where(eq(schema.matches.jobId, jobId));
+      expect((await request(app).post(`/api/jobs/${jobId}/tailor`)).status, status).toBe(404);
+      expect((await request(app).post("/api/resumes/tailor").send({ jobId })).status, status).toBe(404);
+    }
+    expect(tailorResume).not.toHaveBeenCalled();
+    expect(chatJson).not.toHaveBeenCalled();
+  });
+
+  it("skip refuses a pipeline match under the bar (404), so skip then queue is 404 too; a pasted link under the bar stays skippable", async () => {
+    const jobId = await jobWith({ status: "below_bar", source: "pipeline" });
+    const m = await matchOf(jobId);
+    expect((await request(app).post(`/api/matches/${m.id}/skip`)).status).toBe(404);
+    expect((await matchOf(jobId)).status).toBe("below_bar");
+    expect((await request(app).post(`/api/matches/${m.id}/queue`)).status).toBe(404);
+    expect(await tdb.select().from(schema.applications).where(eq(schema.applications.jobId, jobId))).toEqual([]);
+    expect(tailorResume).not.toHaveBeenCalled();
+
+    const pasted = await jobWith({ status: "below_bar", source: "manual_url" });
+    expect((await request(app).post(`/api/jobs/${pasted}/tailor`)).status).toBe(200);
+    const pm = await matchOf(pasted);
+    expect((await request(app).post(`/api/matches/${pm.id}/skip`)).status).toBe(200);
+    expect((await matchOf(pasted)).status).toBe("skipped");
   });
 });
