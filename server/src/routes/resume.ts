@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import {
   resumeInputSchema,
@@ -43,8 +43,13 @@ export async function loadResume(user: SessionUser, _factRows?: ProfileFact[]): 
   return toDetail(await defaultBase(user.id, await planFor(db(), user.id)));
 }
 
-/** A job the user can see: one of their matches or applications. Anything else is a 404. */
-export async function visibleJob(userId: string, jobId: string) {
+/**
+ * A job the user can see: one of their matches or applications. Anything else is a 404. With `forModel` (a route that
+ * sends the posting to a model: tailoring, suggestions for a job) a match under the user's bar does not count (INV-1,
+ * T-017.3), unless the user pasted its link themselves (source manual_url, the import's "Tailor anyway"); an
+ * application still does, since queueing one passed the gate or was that same manual choice.
+ */
+export async function visibleJob(userId: string, jobId: string, { forModel = false }: { forModel?: boolean } = {}) {
   if (!z.uuid().safeParse(jobId).success) throw notFound("Job");
   const [job] = await db()
     .select({ title: jobs.title, company: companies.name, descriptionText: jobs.descriptionText })
@@ -52,7 +57,15 @@ export async function visibleJob(userId: string, jobId: string) {
     .innerJoin(companies, eq(companies.id, jobs.companyId))
     .leftJoin(matches, and(eq(matches.jobId, jobs.id), eq(matches.userId, userId)))
     .leftJoin(applications, and(eq(applications.jobId, jobs.id), eq(applications.userId, userId)))
-    .where(and(eq(jobs.id, jobId), or(isNotNull(matches.id), isNotNull(applications.id))))
+    .where(
+      and(
+        eq(jobs.id, jobId),
+        or(
+          isNotNull(applications.id),
+          forModel ? and(isNotNull(matches.id), or(ne(matches.status, "below_bar"), eq(matches.source, "manual_url"))) : isNotNull(matches.id),
+        ),
+      ),
+    )
     .limit(1);
   if (!job) throw notFound("Job");
   return job;
@@ -83,7 +96,7 @@ export const noteFact = (userId: string) => async ({ kind, text }: { kind: FactK
 resumeRouter.post("/suggestions", writerLimiter, validateBody(suggestionRequestSchema), async (req, res) => {
   const me = currentUser(req);
   const body = req.body as SuggestionRequest;
-  const [factRows, job, plan] = await Promise.all([userFacts(me.id), body.jobId ? visibleJob(me.id, body.jobId) : null, planFor(db(), me.id)]);
+  const [factRows, job, plan] = await Promise.all([userFacts(me.id), body.jobId ? visibleJob(me.id, body.jobId, { forModel: true }) : null, planFor(db(), me.id)]);
   const resume = await loadResume(me, factRows);
   const ctx = { resume, facts: factRows, job };
   const deps = {

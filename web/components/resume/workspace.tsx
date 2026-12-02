@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowCounterClockwise, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
 import type { FactKind, JobFit, Resume, ResumeSuggestion, SuggestionRequest } from "@auto-career/shared";
 import { useApplicationActions, type ApplicationRow } from "@/hooks/use-applications";
 import { useJobFit } from "@/hooks/use-jobs";
 import { useMatchActions, useMatches, type Match } from "@/hooks/use-matches";
 import { useFacts, useProfileActions, type Fact } from "@/hooks/use-profile";
-import { useResumeActions, useResumeDetail, useResumeLibraryActions, useTailorFrom } from "@/hooks/use-resume";
+import { addNewFacts, confirmFacts, useNewFacts, useResumeActions, useResumeDetail, useResumeLibraryActions, useTailorFrom } from "@/hooks/use-resume";
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { RetryNote } from "../dashboard/profile/fact-list";
@@ -22,6 +23,7 @@ import { Skeleton } from "../shared/skeleton";
 import { StatusWord } from "../shared/status";
 import { CommitInput, ConfirmFacts, FactChips, HIT, IconButton, InlineError } from "./bits";
 import { DocumentPane, ResumeDocument } from "./document";
+import { FactsWaiting } from "./facts-waiting";
 import { LeftPanel, PasteJob } from "./editor";
 import { RightPanel } from "./insights";
 import { PAGE_CONTENT_PX, applySuggestion, mergeSuggestions, resumeCheck, toDraftLines, toInput, type CheckTarget, type FactMap, type Measure } from "./model";
@@ -302,6 +304,43 @@ function Workspace({
   }
   const locked = lockedIds(mode === "base" ? save.error : draft.error);
 
+  /* ---- T-017.3: facts from the upload still waiting, and confirmed facts this base does not carry yet ---- */
+  const qc = useQueryClient();
+  const newFactsQ = useNewFacts(mode === "base" ? resumeId : null);
+  const [pulling, setPulling] = useState<"confirm" | "add" | null>(null);
+  const waiting = mode === "base" ? factList.filter((f) => !f.confirmed && f.sourceSpan !== null && !cited.has(f.id)) : [];
+  const addable = (newFactsQ.data ?? []).filter((id) => !cited.has(id)).length;
+  /**
+   * The server's newer document replaces this one only when there was no unsaved edit at the click and nothing was
+   * typed since: one undo step, already saved.
+   */
+  function adopt(from: Resume, fresh: Resume) {
+    qc.setQueryData(["resumes", "detail", resumeId], fresh);
+    if (from !== savedDoc || JSON.stringify(fresh.sections) === JSON.stringify(from.sections)) return;
+    setHist((h) => (h.now.doc === from ? { now: { ...h.now, doc: fresh }, past: [...h.past, h.now].slice(-UNDO_LIMIT) } : h));
+    setSavedDoc((d) => (d === from ? fresh : d));
+  }
+  async function pull(kind: "confirm" | "add") {
+    const from = doc;
+    setPulling(kind);
+    setNotice(null);
+    try {
+      if (kind === "confirm") {
+        const ids = waiting.map((f) => f.id);
+        await confirmFacts(ids);
+        setConfirmedHere((c) => new Set([...c, ...ids]));
+        void qc.invalidateQueries({ queryKey: ["facts"] });
+        // A base nobody edited is rebuilt from the confirmed facts when read (GET /resumes/:id).
+        adopt(from, (await api<{ resume: Resume }>(`/resumes/${encodeURIComponent(resumeId)}`)).resume);
+      } else adopt(from, await addNewFacts(resumeId));
+      await newFactsQ.refetch();
+    } catch (e) {
+      setNotice(e);
+    } finally {
+      setPulling(null);
+    }
+  }
+
   // Leaving a tailored copy with edits loses them: say so before the tab closes.
   const edited = hist.past.length > 0;
   useEffect(() => {
@@ -497,6 +536,11 @@ function Workspace({
             </div>
             <ConfirmFacts ids={unconfirmed} label={unconfirmed.length === 1 ? "Confirm it" : `Confirm all ${unconfirmed.length}`} describedBy="unconfirmed-note" />
           </div>
+        ) : null}
+
+        {mode === "base" ? (
+          <FactsWaiting waiting={waiting} addable={addable} busy={pulling}
+            saving={doc !== savedDoc} onConfirmAll={() => pull("confirm")} onAdd={() => pull("add")} />
         ) : null}
 
         <div role="group" aria-label="Workspace view" className="glass-panel sticky top-[var(--app-header-h)] z-20 rounded-card px-2 py-2 xl:hidden">

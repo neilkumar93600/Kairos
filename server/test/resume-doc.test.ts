@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resumeInputSchema, type ResumeInput } from "@auto-career/shared";
-import { defaultResume, profileContactFrom, resumePlainText, resumeScoringText, truthLockViolations, type ProfileFact } from "../src/services/resume-doc";
+import { appendSections, citedFactIds, defaultResume, profileContactFrom, resumePlainText, resumeScoringText, truthLockViolations, type ProfileFact } from "../src/services/resume-doc";
 
 describe("profileContactFrom", () => {
   const contact = (over: Partial<ResumeInput["contact"]> = {}): ResumeInput["contact"] => ({
@@ -125,5 +125,47 @@ describe("resumeScoringText (F1)", () => {
     expect(text).not.toContain("react-kit");
     expect(text).not.toContain("Ada Lovelace");
     expect(resumePlainText(doc)).toContain("react-kit");
+  });
+});
+
+describe("appendSections and citedFactIds (T-017.3)", () => {
+  const contact = { name: "A", email: "a@x.io", phone: "", location: "", links: [] };
+  const f = (id: string, kind: ProfileFact["kind"], text: string, employmentId: string | null = null) => ({ id, kind, text, sourceSpan: null, confirmed: true, employmentId });
+  const role = { id: "e1", title: "Analyst", company: "Sample Co", datesText: "2021 to 2023", confirmed: true };
+
+  it("adds new facts at the end without touching what the user wrote", () => {
+    const doc = defaultResume([f("s1", "skill", "SQL"), f("r1", "role", "Built the weekly report", "e1")], contact, [role]);
+    // The user's own edit: the skills section hidden and the role line reworded (still citing r1).
+    doc.sections.find((s) => s.kind === "skills")!.hidden = true;
+    const exp = doc.sections.find((s) => s.kind === "experience")!;
+    exp.title = "Work";
+    exp.entries[0]!.lines[0]!.text = "Built the weekly reporting";
+    const add = defaultResume([f("s2", "skill", "Python"), f("r2", "metric", "Saved 6 hours a week", "e1"), f("p1", "project", "Scorecard app")], contact, [role]).sections;
+    const out = appendSections(doc, add);
+    expect(resumeInputSchema.safeParse(out).success).toBe(true);
+    const skills = out.sections.find((s) => s.kind === "skills")!;
+    expect(skills.hidden).toBe(true);
+    expect(skills.entries).toHaveLength(1);
+    expect(skills.entries[0]!.lines.map((l) => l.text)).toEqual(["SQL", "Python"]);
+    const work = out.sections.find((s) => s.kind === "experience")!;
+    expect(work.title).toBe("Work");
+    // The same role gets the new line; the reworded one stays first and unchanged.
+    expect(work.entries).toHaveLength(1);
+    expect(work.entries[0]!.lines.map((l) => [l.text, l.section])).toEqual([
+      ["Built the weekly reporting", "Experience"],
+      ["Saved 6 hours a week", "Work"],
+    ]);
+    expect(out.sections.find((s) => s.kind === "projects")!.entries.map((e) => e.heading)).toEqual(["Scorecard app"]);
+    expect([...citedFactIds(out)].sort()).toEqual(["p1", "r1", "r2", "s1", "s2"]);
+    expect(citedFactIds(doc).has("s2")).toBe(false);
+  });
+
+  it("makes a section the document lacks, and never goes past the schema's limits", () => {
+    const doc = defaultResume([], contact);
+    doc.sections = doc.sections.filter((s) => s.kind !== "projects");
+    const many = Array.from({ length: 35 }, (_, i) => f(`p${i}`, "project", `Project ${i}`));
+    const out = appendSections(doc, defaultResume(many, contact).sections);
+    expect(out.sections.find((s) => s.kind === "projects")!.entries).toHaveLength(30);
+    expect(resumeInputSchema.safeParse(out).success).toBe(true);
   });
 });

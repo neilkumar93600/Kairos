@@ -79,7 +79,7 @@ resumesRouter.post("/suggestions", writerLimiter, validateBody(resumeSuggestionR
   await library.assertNotSent(row);
   const [sources, job, plan, level, detail] = await Promise.all([
     library.writerSources(me.id, row),
-    body.jobId ? visibleJob(me.id, body.jobId) : null,
+    body.jobId ? visibleJob(me.id, body.jobId, { forModel: true }) : null,
     planFor(db(), me.id),
     body.level ?? library.reviewLevel(me.id, row),
     library.toDetail(row),
@@ -109,8 +109,19 @@ resumesRouter.post("/tailor", writerLimiter, validateBody(tailorRequestSchema), 
   res.json(await tailorForJob(currentUser(req), res, jobId, baseResumeId ? { baseResumeId } : {}));
 });
 
+/** A base nobody has edited is rebuilt from the confirmed facts first (T-017.3, refreshFromFacts). */
 resumesRouter.get("/:id", async (req, res) => {
-  res.json({ resume: await library.toDetail(await library.ownResume(currentUser(req).id, param(req.params.id))) });
+  const me = currentUser(req);
+  res.json({ resume: await library.toDetail(await library.refreshFromFacts(me.id, await library.ownResume(me.id, param(req.params.id)))) });
+});
+
+/** T-017.3: the facts confirmed since this resume was made that it does not cite yet, and appending them (a save). */
+resumesRouter.get("/:id/new-facts", async (req, res) => {
+  res.json({ factIds: await library.newFactIds(currentUser(req).id, param(req.params.id)) });
+});
+
+resumesRouter.post("/:id/new-facts", async (req, res) => {
+  res.json({ resume: await library.toDetail(await library.addNewFacts(currentUser(req).id, param(req.params.id))) });
 });
 
 /** Under the route's 30 s deadline. Exports wait behind sends (priority), so a busy worker answers 503 and the web prints instead. */

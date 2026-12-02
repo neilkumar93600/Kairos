@@ -142,6 +142,43 @@ export function defaultResume(
   return { name: "Base resume", density: "comfortable", contact, sections };
 }
 
+/** Every fact id the document cites: headline, entry headings and lines, hidden parts too. */
+export function citedFactIds(doc: Pick<ResumeInput, "sections" | "headline">): Set<string> {
+  return new Set([
+    ...(doc.headline?.factIds ?? []),
+    ...doc.sections.flatMap((s) => s.entries.flatMap((e) => [...(e.headingFactId ? [e.headingFactId] : []), ...e.lines.flatMap((l) => l.factIds)])),
+  ]);
+}
+
+/**
+ * `add` (sections from defaultResume) appended to `doc` without touching what is there (T-017.3): an entry the document
+ * already has by id (the same role, the skills list) gets the new lines at its end, any other entry joins the end of
+ * the section of its kind, and a kind the document lacks becomes a new section. Nothing past the schema's limits.
+ */
+export function appendSections(doc: ResumeInput, add: readonly ResumeSection[]): ResumeInput {
+  const sections = doc.sections.map((s) => ({ ...s, entries: [...s.entries] }));
+  for (const a of add) {
+    if (!a.entries.length) continue;
+    const into = sections.find((s) => s.kind === a.kind);
+    if (!into) {
+      if (sections.length < 12) sections.push(a);
+      continue;
+    }
+    for (const e of a.entries) {
+      const i = into.entries.findIndex((x) => x.id === e.id || (a.kind === "skills" && x.headingFactId === null));
+      if (i < 0) {
+        if (into.entries.length < 30) into.entries.push(e);
+        continue;
+      }
+      const have = into.entries[i]!;
+      const ids = new Set(have.lines.map((l) => l.id));
+      const lines = e.lines.filter((l) => !ids.has(l.id)).map((l) => ({ ...l, section: into.title }));
+      into.entries[i] = { ...have, lines: [...have.lines, ...lines].slice(0, 40) };
+    }
+  }
+  return { ...doc, sections };
+}
+
 /** How a headline is named in truth_lock details: it has no id of its own and sits outside the sections. */
 export const HEADLINE_ID = "headline";
 

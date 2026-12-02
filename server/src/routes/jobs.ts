@@ -155,7 +155,7 @@ async function fitFor(user: SessionUser, jobId: string, resume?: ResumeInput) {
  */
 export async function tailorForJob(me: SessionUser, res: Response, jobId: string, opts: { baseResumeId?: string; reuse?: boolean }) {
   const plan = await planFor(db(), me.id);
-  const visible = await visibleJob(me.id, jobId);
+  const visible = await visibleJob(me.id, jobId, { forModel: true });
   const existing = opts.reuse ? await copyFor(me.id, jobId) : undefined;
   const copy =
     existing ??

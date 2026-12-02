@@ -20,6 +20,21 @@ export function useResumeDetail(id: string | null) {
   });
 }
 
+/** POST /profile/facts/confirm: the user's facts in one call, with the roles they sit under (T-017.3 "Confirm all"). */
+export const confirmFacts = (ids: string[]) => post<{ facts: Fact[] }>("/profile/facts/confirm", { ids });
+
+/** POST /resumes/:id/new-facts: the facts confirmed since this resume was made, appended; the user's lines stay. */
+export const addNewFacts = (resumeId: string) => post<{ resume: Resume }>(`/resumes/${encodeURIComponent(resumeId)}/new-facts`).then((r) => r.resume);
+
+/** GET /resumes/:id/new-facts: ids of the confirmed facts "Add" would place on this resume. Pass null to skip. */
+export function useNewFacts(id: string | null) {
+  return useApiQuery({
+    queryKey: ["resumes", "new-facts", id],
+    queryFn: () => api<{ factIds: string[] }>(`/resumes/${encodeURIComponent(id ?? "")}/new-facts`).then((r) => r.factIds),
+    enabled: id !== null,
+  });
+}
+
 /**
  * Save and suggest for the resume being edited. With a library id they go to /resumes/:id and /resumes/suggestions;
  * without one, to the legacy default-base routes.
