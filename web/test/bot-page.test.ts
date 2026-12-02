@@ -9,7 +9,7 @@ describe("/bot page", () => {
   it("shows the User-Agent and the no-AI-training line", () => {
     expect(BOT_USER_AGENT).toBe("KairosBot/1.0 (+https://kairos-seven-ashy.vercel.app/bot)");
     expect(html).toContain(BOT_USER_AGENT);
-    expect(html).toContain("not used to train AI models");
+    expect(html).toContain("does not use job postings to train AI models");
     expect(html).toContain("one request per second per job site");
   });
   it("shows the mailbox, or says it is coming soon while unset", () => {

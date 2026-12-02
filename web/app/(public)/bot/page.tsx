@@ -20,7 +20,7 @@ export default function BotPage() {
       <ul>
         <li>Public job postings on employers&rsquo; public Greenhouse, Lever and Ashby job boards, and nothing else.</li>
         <li>No logins, no accounts, no LinkedIn, and no personal data about candidates or employees.</li>
-        <li>Postings are not used to train AI models.</li>
+        <li>Kairos does not use job postings to train AI models.</li>
       </ul>
 
       <h2 className="lp-h4">How often and how fast</h2>
