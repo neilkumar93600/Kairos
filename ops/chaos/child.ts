@@ -31,35 +31,64 @@ const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
  * report; `finished` is written just before the run returns `submitted`, independently of anything the database says.
  */
 function scriptBrowser(): void {
-  const fill = async (payload: { applicationId: string }) => {
-    await pause(between(1000, 3000));
-    // About 1 in 16 stops before the click: nothing reaches the employer and no credit is used.
-    if (payload.applicationId.endsWith("0")) return { outcome: "failed", failureReason: "Unsupported application page", filledFields: [] };
-    appendFileSync(CLICK_LOG, `${payload.applicationId}\n`);
-    await pause(between(500, 2000));
-    appendFileSync(FINISHED_LOG, `${payload.applicationId}\n`);
-    return { outcome: "submitted", filledFields: [{ fieldKey: "first_name", label: "First name", value: "Chaos" }] };
+  /** One context per run, as in Playwright: its own page, URL and CDP session, since a worker runs several at once. */
+  const makeContext = () => {
+    let url = "about:blank";
+    const fill = async (payload: { applicationId: string }) => {
+      await pause(between(1000, 3000));
+      // About 1 in 16 stops before the click: nothing reaches the employer and no credit is used.
+      if (payload.applicationId.endsWith("0")) return { outcome: "failed", failureReason: "Unsupported application page", filledFields: [] };
+      appendFileSync(CLICK_LOG, `${payload.applicationId}\n`);
+      url = `${url.replace(/\/$/, "")}/confirmation`; // the click lands on the board's confirmation address, which is what cloud-apply requires before it says submitted
+      await pause(between(500, 2000));
+      appendFileSync(FINISHED_LOG, `${payload.applicationId}\n`);
+      return { outcome: "submitted", filledFields: [{ fieldKey: "first_name", label: "First name", value: "Chaos" }] };
+    };
+    // Stand-in for the CDP session guardTopLevelHops opens: Page.getFrameTree, Fetch.enable, Fetch.requestPaused in, Fetch.continueRequest/failRequest out.
+    type Paused = { requestId: string; frameId: string; request: { url: string } };
+    let onPaused: ((e: Paused) => void) | undefined;
+    const failed = new Set<string>();
+    const cdp = {
+      on: (event: string, h: (e: Paused) => void) => {
+        if (event === "Fetch.requestPaused") onPaused = h;
+      },
+      send: async (method: string, params?: { requestId?: string }) => {
+        if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
+        if (method === "Fetch.failRequest" && params?.requestId) failed.add(params.requestId);
+        return {};
+      },
+    };
+    /** Pauses a main-frame document request through the guard's handler; true when the guard failed it. */
+    const hop = async (to: string): Promise<boolean> => {
+      const requestId = `r${Math.random()}`;
+      onPaused?.({ requestId, frameId: "main", request: { url: to } });
+      await pause(5); // the handler's send() is fire-and-forget
+      return failed.delete(requestId);
+    };
+    const page = {
+      on: () => {},
+      url: () => url,
+      title: async () => "Apply",
+      $: async () => null,
+      goto: async (to: string) => {
+        await pause(between(2000, 6000));
+        // The real hop guard (cloud-apply guardTopLevelHops) sees this document request; a refusal fails the navigation as Chromium would.
+        if (await hop(to)) throw new Error("net::ERR_BLOCKED_BY_CLIENT");
+        url = to;
+        return { status: () => 200 };
+      },
+      waitForLoadState: async () => {},
+      frames: () => [],
+      evaluate: async (fn: unknown, arg: { applicationId: string }) => (typeof fn === "string" ? undefined : fill(arg)),
+    };
+    return { route: async () => {}, on: () => {}, newPage: async () => page, newCDPSession: async () => cdp, close: async () => {} };
   };
-  const page = {
-    on: () => {},
-    url: () => "https://job-boards.greenhouse.io/chaos/jobs/1",
-    title: async () => "Apply",
-    $: async () => null,
-    goto: async () => {
-      await pause(between(2000, 6000));
-      return { status: () => 200 };
-    },
-    waitForLoadState: async () => {},
-    frames: () => [],
-    evaluate: async (fn: unknown, arg: { applicationId: string }) => (typeof fn === "string" ? undefined : fill(arg)),
-  };
-  const context = { route: async () => {}, on: () => {}, newPage: async () => page, close: async () => {} };
   (chromium as unknown as { launch: () => Promise<unknown> }).launch = async () => {
     await pause(between(500, 1500));
     return {
       newContext: async () => {
         await pause(between(100, 500));
-        return context;
+        return makeContext();
       },
       on: () => {},
       close: async () => {},
