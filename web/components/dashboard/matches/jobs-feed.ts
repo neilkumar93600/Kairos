@@ -7,6 +7,32 @@ import type { Match } from "@/hooks/use-matches";
  */
 export const feedOf = (all: Match[]) => all.filter((m) => m.status === "new" && m.score !== null);
 
+/**
+ * Scored jobs under the user's bar (T-017.1), to browse only: Details and Save, never Prepare or Pass. MatchCard and the
+ * drawer drop those controls for any status but "new" on their own, so this list can never start a draft (INV-1).
+ */
+export const belowBarOf = (all: Match[]) => all.filter((m) => m.status === "below_bar" && m.score !== null);
+
+/** Only a "new" match can be prepared or passed; everything else is browse-only. */
+export const actionable = (m: Match) => m.status === "new";
+
+/** One group of cards on the page; `heading` null means the page's own (screen-reader) heading. */
+export interface FeedSection {
+  id: string;
+  heading: string | null;
+  matches: Match[];
+}
+
+/**
+ * Splits a sorted, filtered list into the page's sections, empty ones dropped: the actionable feed (feedOf), then the
+ * browse-only jobs under the bar (belowBarOf). Rows of any other status are in neither.
+ */
+export const feedSections = (shown: Match[], fitBar: number | null): FeedSection[] =>
+  [
+    { id: "fit", heading: null, matches: feedOf(shown) },
+    { id: "below", heading: fitBar !== null ? `Under your fit bar of ${fitBar}` : "Under your fit bar", matches: belowBarOf(shown) },
+  ].filter((s) => s.matches.length > 0);
+
 export const FILTER_KEYS = ["where", "level", "work", "pay", "visa"] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 export type Filters = Record<FilterKey, string>;

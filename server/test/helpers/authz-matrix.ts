@@ -103,6 +103,7 @@ export const MATRIX: Record<string, MatrixEntry> = {
   "PATCH /api/profile/answers/:id": { request: (t) => ({ path: `/api/profile/answers/${t.answerId}`, body: { answer: "Mine", approved: true } }) },
 
   "GET /api/matches": own("/api/matches"),
+  "GET /api/matches/summary": own("/api/matches/summary"),
   "POST /api/matches/:id/skip": { request: (t) => ({ path: `/api/matches/${t.matchId}/skip` }) },
   "POST /api/matches/:id/queue": { request: (t) => ({ path: `/api/matches/${t.matchId}/queue` }) },
 

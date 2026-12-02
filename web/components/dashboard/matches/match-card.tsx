@@ -5,6 +5,7 @@ import type { Match } from "@/hooks/use-matches";
 import { formatDate, formatRelative } from "@/lib/utils";
 import { Button } from "../../shared/button";
 import { StatusWord } from "../../shared/status";
+import { actionable } from "./jobs-feed";
 
 export const boardLabel = (ats: string) => ats.charAt(0).toUpperCase() + ats.slice(1);
 
@@ -35,7 +36,8 @@ export type CardAction = "prepare" | "pass" | "save";
 /**
  * One job (T-012): where and how old over the title, the fit ring, the top fit reasons (why it passed, our edge over a
  * bare number), company and board, then Save, Details and Pass with the one Espresso action, "Prepare application".
- * That makes a draft for the review queue; nothing is sent from here (INV-3).
+ * That makes a draft for the review queue; nothing is sent from here (INV-3). A job under the bar (T-017.1) is browse
+ * only: Save, Details and a quiet "Under your bar", never Pass or Prepare, whatever the caller passes (INV-1).
  */
 export function MatchCard({
   match,
@@ -63,6 +65,7 @@ export function MatchCard({
   const { job } = match;
   const reasons = match.reasons.slice(0, CARD_REASONS);
   const more = match.reasons.length - reasons.length;
+  const canAct = actionable(match);
 
   return (
     // ponytail: up to 100 blurred cards; off-screen ones skip render. Switch to one shared panel if phones still jank.
@@ -89,7 +92,7 @@ export function MatchCard({
 
           {reasons.length ? (
             <div className="flex flex-col gap-1.5">
-              <p className="text-xs font-medium text-faint">Why it fits</p>
+              <p className="text-xs font-medium text-faint">{canAct ? "Why it fits" : "How it scored"}</p>
               <ul className="flex flex-col gap-1">
                 {reasons.map((r, i) => (
                   // Index key: two reasons can read the same and the list never reorders.
@@ -118,12 +121,18 @@ export function MatchCard({
         <Button variant="ghost" onClick={onDetails} aria-describedby={titleId} aria-haspopup="dialog" className="px-3">
           Details
         </Button>
-        <Button variant="ghost" onClick={onPass} disabled={busy} aria-describedby={titleId} className="px-3">
-          {pending === "pass" ? "Passing…" : "Pass"}
-        </Button>
-        <Button type="button" onClick={onPrepare} disabled={busy} aria-describedby={titleId} className="w-full @md:ml-auto @md:w-auto">
-          {pending === "prepare" ? "Preparing…" : "Prepare application"}
-        </Button>
+        {canAct ? (
+          <>
+            <Button variant="ghost" onClick={onPass} disabled={busy} aria-describedby={titleId} className="px-3">
+              {pending === "pass" ? "Passing…" : "Pass"}
+            </Button>
+            <Button type="button" onClick={onPrepare} disabled={busy} aria-describedby={titleId} className="w-full @md:ml-auto @md:w-auto">
+              {pending === "prepare" ? "Preparing…" : "Prepare application"}
+            </Button>
+          </>
+        ) : (
+          <span className="ml-auto text-sm text-faint">Under your bar</span>
+        )}
       </footer>
 
       {error ? (

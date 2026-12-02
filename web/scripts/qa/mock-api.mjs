@@ -222,7 +222,8 @@ function baseFixtures(scenario) {
     me,
     session: sessionFor(me.user),
     accounts: [account("acc1", "credential", "u1", "u1"), account("acc2", "google", "u1", "google-sample-123")],
-    matches: [match(11, 91), match(12, 84), match(13, 77)],
+    // Two under the bar (T-017.1): only GET /matches?include=below_bar returns them, browse-only on the Matches page.
+    matches: [match(11, 91), match(12, 84), match(13, 77), { ...match(14, 72), status: "below_bar" }, { ...match(15, 64), status: "below_bar" }],
     applications,
     details,
     credits: {
@@ -326,7 +327,8 @@ export function handleApi(route, data, report) {
 
   if (method === "GET") {
     if (p === "/me") return json(data.me);
-    if (p === "/matches") return json({ matches: data.matches });
+    if (p === "/matches") return json({ matches: data.matches.filter((x) => x.status === "new" || (x.status === "below_bar" && url.searchParams.get("include") === "below_bar")) });
+    if (p === "/matches/summary") return json({ scoredToday: data.matches.length, bestBelowBar: data.matches.find((x) => x.status === "below_bar")?.score ?? null, fitBar: data.profile.preferences?.fitThreshold ?? null, dailyCap: 20, capReached: false, factsWaiting: data.facts.filter((x) => !x.confirmed).length });
     if (p === "/applications") {
       const s = url.searchParams.get("status");
       return json({ applications: s ? data.applications.filter((a) => a.status === s) : data.applications });
