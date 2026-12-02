@@ -240,7 +240,8 @@ export function jobsForUserQuery(userId: string, f: UserPrefilter, opts: JobsFor
     ? sql``
     : sql`and (${stale} ${f.remoteOk ? sql`or j.remote` : sql``} ${f.locationPatterns.length ? sql`or ${or(f.locationPatterns.map((l) => sql`j.location_lc like ${l}`))}` : sql``})`;
   return sql`
-    select j.id, j.company_id, c.name as company_name, j.title, j.location, j.remote, j.description_text, j.salary_max_usd,
+    -- ponytail: 20k clip like fit.ts; postings can be 60k at ingest and a rank reads up to 5,000 (appsec T-017.2 S2).
+    select j.id, j.company_id, c.name as company_name, j.title, j.location, j.remote, left(j.description_text, 20000) as description_text, j.salary_max_usd,
            (extract(epoch from j.visible_at) * 1000)::float8 as visible_ms
       from jobs j
       join companies c on c.id = j.company_id
