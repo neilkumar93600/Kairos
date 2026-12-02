@@ -53,6 +53,6 @@ export function useMatchActions() {
 export function useSavedJobIds() {
   return useApiQuery({
     queryKey: ["tracker", "saved"],
-    queryFn: () => api<{ items: { jobId: string | null }[] }>("/tracker?stage=saved").then((r) => new Set(r.items.flatMap((i) => (i.jobId ? [i.jobId] : [])))),
+    queryFn: () => api<{ items: { jobId: string | null }[] }>("/tracker?stage=saved&limit=200").then((r) => new Set(r.items.flatMap((i) => (i.jobId ? [i.jobId] : [])))),
   });
 }
