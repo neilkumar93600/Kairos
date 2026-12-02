@@ -31,9 +31,9 @@ export function IconButton({ label, className, children, ...props }: { label: st
 }
 
 /** A side panel folded to its 56px rail: one button per tab, with a count or score beside the icon. */
-export function Rail({ label, items }: { label: string; items: { label: string; icon: ReactNode; note?: ReactNode; onClick: () => void }[] }) {
+export function Rail({ label, items }: { label: string; items: { label: string; short: string; icon: ReactNode; note?: ReactNode; onClick: () => void }[] }) {
   return (
-    <nav aria-label={label} className="flex h-full flex-col items-center gap-2 glass-panel rounded-card py-2">
+    <nav aria-label={label} className="flex h-full flex-col items-stretch gap-1 glass-panel rounded-card px-1 py-2">
       {items.map((it) => (
         <button
           key={it.label}
@@ -41,9 +41,12 @@ export function Rail({ label, items }: { label: string; items: { label: string; 
           onClick={it.onClick}
           aria-label={it.label}
           title={it.label}
-          className="flex min-h-11 w-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-input py-1.5 text-icon transition-colors duration-300 ease-out hover:bg-sunk active:bg-sunk/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="flex min-h-12 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-input px-0 py-1.5 text-icon transition-colors duration-300 ease-out hover:bg-sunk active:bg-sunk/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <span aria-hidden>{it.icon}</span>
+          <span aria-hidden className="text-[11px] leading-none text-faint">
+            {it.short}
+          </span>
           {it.note !== undefined ? (
             <span aria-hidden className="text-xs leading-none font-medium text-ink tabular-nums">
               {it.note}
@@ -71,34 +74,54 @@ export function Tag({ children, tone = "neutral" }: { children: ReactNode; tone?
   );
 }
 
-/** The facts a line rests on. Unconfirmed facts say so in words; a missing fact id is an error. */
+const KIND_WORD: Record<Fact["kind"], string> = { role: "Role", project: "Project", skill: "Skill", metric: "Metric", education: "Education", certification: "Cert" };
+
+/** Short chip label: the fact's kind and its first few words. The full text stays one hover, focus or tap away. */
+export function factChipLabel(f: Pick<Fact, "kind" | "text">, words = 4): string {
+  const w = f.text.trim().split(/\s+/);
+  return `${KIND_WORD[f.kind]} · ${w.slice(0, words).join(" ")}${w.length > words ? "…" : ""}`;
+}
+
+/**
+ * The facts a line rests on, as short chips (kind + a few words). Tap or focus a chip to read the whole fact under
+ * it; hover shows it as a tooltip. Unconfirmed facts say so in words; a missing fact id is an error.
+ */
 export function FactChips({ ids, className }: { ids: string[]; className?: string }) {
   const { facts } = useWs();
+  const [open, setOpen] = useState<string | null>(null);
   if (!ids.length) return <p className={cn("text-sm text-bad", className)}>Cites no fact</p>;
+  const shown = open ? facts?.get(open) : undefined;
   return (
-    <ul aria-label="Facts cited" className={cn("flex min-w-0 max-w-full flex-wrap gap-1.5", className)}>
-      {ids.map((id) => {
-        const f = facts?.get(id);
-        return (
-          <li
-            key={id}
-            title={f?.text}
-            className={cn(
-              "inline-flex h-7 max-w-full items-center gap-1.5 rounded-pill px-2.5 text-xs",
-              !facts ? "bg-sunk text-faint" : !f ? "border border-bad/30 text-bad" : f.confirmed ? "bg-sunk text-ink" : "border border-dashed border-rule text-body",
-            )}
-          >
-            {f && !f.confirmed ? (
-              <>
-                <span aria-hidden className="size-2 shrink-0 border border-ink" />
-                <span className="shrink-0 text-faint">Unconfirmed</span>
-              </>
-            ) : null}
-            <span className="truncate">{!facts ? "Loading fact" : (f?.text ?? "Fact not in your profile")}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className={cn("flex min-w-0 max-w-full flex-col gap-1.5", className)}>
+      <ul aria-label="Facts cited" className="flex min-w-0 max-w-full flex-wrap gap-1.5">
+        {ids.map((id) => {
+          const f = facts?.get(id);
+          const tone = !facts ? "bg-sunk text-faint" : !f ? "border border-bad/30 text-bad" : f.confirmed ? "bg-sunk text-ink" : "border border-dashed border-rule text-body";
+          return (
+            <li key={id} className="max-w-full">
+              {f ? (
+                <button
+                  type="button"
+                  title={f.text}
+                  aria-label={`${f.confirmed ? "" : "Unconfirmed "}${KIND_WORD[f.kind]} fact: ${f.text}`}
+                  aria-expanded={open === id}
+                  onClick={() => setOpen(open === id ? null : id)}
+                  className={cn("relative inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-pill px-2.5 text-xs after:absolute after:-inset-y-2 after:inset-x-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink", tone)}
+                >
+                  {!f.confirmed ? <span className="shrink-0 text-faint">Unconfirmed</span> : null}
+                  <span className="truncate">{factChipLabel(f)}</span>
+                </button>
+              ) : (
+                <span className={cn("inline-flex h-7 max-w-full items-center rounded-pill px-2.5 text-xs", tone)}>
+                  <span className="truncate">{!facts ? "Loading fact" : "Fact not in your profile"}</span>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {shown ? <p className="text-sm text-body">{shown.text}</p> : null}
+    </div>
   );
 }
 
