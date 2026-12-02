@@ -32,6 +32,7 @@ const { applierPool, closeBrowser } = await import("../src/jobs/browser-pool");
 const { settleAll } = await import("./helpers/settle");
 const { recordExtensionReport } = await import("../src/services/settle");
 const { resendApplication } = await import("../src/services/submissions");
+const { resetFlagCache } = await import("../src/lib/flags");
 
 const ANSWERS = [
   { fieldKey: "first_name", label: "First name", value: "Ada", source: "profile" as const },
@@ -145,6 +146,26 @@ describe.skipIf(!hasTestDb)("T-006.5 cloud applier settlement on the fake-ATS ou
     expect(await charges(id)).toEqual([]);
     const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
     expect(job!.closedAt).not.toBeNull();
+  });
+
+  // T-007.6 appsec M1: the blocklist is checked on the job's own company row, so a domain-only entry stops the run.
+  it("a board whose employer domain is on the takedown blocklist fails at claim, before any fill, with no charge", async () => {
+    const { id, jobId } = await application("greenhouse");
+    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
+    await db.update(schema.companies).set({ domains: ["careers.acme.example"] }).where(eq(schema.companies.id, job!.companyId));
+    await db.insert(schema.opsFlags).values({ key: "block_domain:acme.example", value: true, updatedBy: "system:test" });
+    resetFlagCache();
+    try {
+      pool(SUBMITTED, id);
+      await expect(deliver(id)).resolves.toEqual({ submitted: false });
+      await settleAll(db);
+      expect(run).not.toHaveBeenCalled();
+      expect(await appOf(id)).toMatchObject({ status: "failed", failureCode: "posting_closed" });
+      expect(await attemptsOf(id)).toMatchObject([{ state: "failed", evidence: { detail: "board_blocked" } }]);
+      expect(await charges(id)).toEqual([]);
+    } finally {
+      resetFlagCache();
+    }
   });
 
   it("a run that may have clicked but saw no confirmation is unconfirmed, never charged, never resent blind", async () => {

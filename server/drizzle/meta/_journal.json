@@ -232,6 +232,20 @@
       "when": 1795260935682,
       "tag": "0032_offer_pause",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796187972001,
+      "tag": "0033_board_blocklist",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796211433747,
+      "tag": "0034_applier_job_company",
+      "breakpoints": true
     }
   ]
 }

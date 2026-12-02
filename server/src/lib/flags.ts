@@ -53,9 +53,22 @@ const AGENT_FAMILIES = {
 type AgentFamily = keyof typeof AGENT_FAMILIES;
 export const VERIFIER_MODE_PREFIX = "verifier_mode:";
 
+/**
+ * The takedown blocklist (T-007.PT conditions 3 and 4; the runbook is T-007.28), as operator flags so ops adds an
+ * entry through PUT /api/admin/flags/:key without a deploy, audited, and every process sees it within 10 s:
+ * `block_board:<ats>:<board token>` and `block_domain:<employer domain>`, value true (false lifts it; no runtime role
+ * deletes a row). The poller, the seed, a pasted link and the cloud applier all honour it. Same patterns as
+ * companies_board_token_ck and the seed's domain rule; ops_flags_key_ck (migration 0033) enforces them too.
+ */
+export const BLOCK_BOARD_PREFIX = "block_board:";
+export const BLOCK_DOMAIN_PREFIX = "block_domain:";
+const BLOCK_BOARD_KEY = /^block_board:(greenhouse|lever|ashby):[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
+const BLOCK_DOMAIN_KEY = /^block_domain:[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+
 /** The schema for a settable key, or undefined for a key nobody may set. */
 export function schemaFor(key: string): z.ZodType | undefined {
   if (key in FLAG_SCHEMAS) return FLAG_SCHEMAS[key as FlagKey];
+  if (BLOCK_BOARD_KEY.test(key) || BLOCK_DOMAIN_KEY.test(key)) return z.boolean();
   if (key.startsWith(EXTENSION_ONLY_PREFIX) && (ATS as readonly string[]).includes(key.slice(EXTENSION_ONLY_PREFIX.length))) return z.boolean();
   if (key.startsWith(VERIFIER_MODE_PREFIX) && (VERIFIER_PATHS as readonly string[]).includes(key.slice(VERIFIER_MODE_PREFIX.length))) {
     return z.enum(["shadow", "enforce"]);
@@ -87,8 +100,18 @@ export interface Flags {
   promptShadow: ReadonlyMap<string, { version: number; percent: number }>;
   /** Per path; a path with no row is in shadow (agents/08 8). */
   verifierMode: ReadonlyMap<VerifierPath, VerifierMode>;
+  /** Blocked boards as `<ats>:<board token>`, token lower-cased (board tokens are matched without case). */
+  blockedBoards: ReadonlySet<string>;
+  /** Blocked employer domains; a subdomain of one is blocked too. */
+  blockedDomains: ReadonlySet<string>;
   /** False while the latest attempt to read the table failed: these are the last answer (or the env's alone), possibly stale. */
   loaded: boolean;
+}
+
+/** Whether a board, or any of its employer's domains (companies.domains), is on the takedown blocklist. */
+export function boardBlocked(flags: Pick<Flags, "blockedBoards" | "blockedDomains">, ats: string, boardToken: string, domains: readonly string[] = []): boolean {
+  if (flags.blockedBoards.has(`${ats}:${boardToken.toLowerCase()}`)) return true;
+  return domains.some((d) => [...flags.blockedDomains].some((b) => d === b || d.endsWith(`.${b}`)));
 }
 
 export const CACHE_MS = 10_000;
@@ -130,6 +153,9 @@ export function resolveFlags(
     promptCanary: family<{ version: number; percent: number }>("prompt_canary"),
     promptShadow: family<{ version: number; percent: number }>("prompt_shadow"),
     verifierMode: family<VerifierMode>("verifier_mode") as Map<VerifierPath, VerifierMode>,
+    // A hand-written row that fails its pattern or holds a non-boolean is ignored, like every family above.
+    blockedBoards: new Set([...rows].filter(([k, v]) => v === true && BLOCK_BOARD_KEY.test(k)).map(([k]) => k.slice(BLOCK_BOARD_PREFIX.length).toLowerCase())),
+    blockedDomains: new Set([...rows].filter(([k, v]) => v === true && BLOCK_DOMAIN_KEY.test(k)).map(([k]) => k.slice(BLOCK_DOMAIN_PREFIX.length))),
     loaded: true,
   };
 }

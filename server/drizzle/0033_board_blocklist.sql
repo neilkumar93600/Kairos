@@ -1,0 +1,4 @@
+-- board_blocklist (T-007.6; T-007.PT conditions 3-4): the takedown blocklist as operator flags, block_board:<ats>:<token>
+-- and block_domain:<domain> (lib/flags.ts). Only the key pattern changes; no row is written.
+ALTER TABLE "ops_flags" DROP CONSTRAINT "ops_flags_key_ck";--> statement-breakpoint
+ALTER TABLE "ops_flags" ADD CONSTRAINT "ops_flags_key_ck" CHECK (key ~ '^(pause_cloud_apply|pause_scoring|llm_paused|approvals_frozen|cloud_applier_open|llm_shed_level|offer_pause_stripe|extension_only:(greenhouse|lever|ashby)|verifier_mode:(suggestions|tailor|drafts|prepare|patch)|(agent_disabled|prompt_pin|model_pin|prompt_canary|prompt_shadow):(resume-parser|jd-analyst|fit-scorer|resume-tailor|resume-writer|answer-drafter|cover-letter-writer|claim-verifier|claim-verifier-escalation|reply-classifier|outcome-analyst|interview-coach)|block_board:(greenhouse|lever|ashby):[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|block_domain:[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)$');

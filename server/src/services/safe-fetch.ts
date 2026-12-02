@@ -14,7 +14,8 @@ import zlib from "node:zlib";
  */
 
 export const MiB = 1024 * 1024;
-export const USER_AGENT = "KairosBot/1.0 (+https://kairos.app/bot)";
+/** Names us and links the /bot page on the live web origin (the founder does not own kairos.app; T-007.6 appsec rework). */
+export const USER_AGENT = "KairosBot/1.0 (+https://kairos-seven-ashy.vercel.app/bot)";
 
 export type SafeFetchCode =
   | "ssrf_scheme"
@@ -27,14 +28,16 @@ export type SafeFetchCode =
   | "http_error"
   | "bad_payload"
   | "timeout"
-  | "connection";
+  | "connection"
+  /** Our own per-provider cap (services/ats/rate-cap.ts) had no slot within a minute: nothing was sent. */
+  | "rate_capped";
 
 /** The message is the code (and status): never the URL or a body, so it can be stored and logged as is. */
 export class SafeFetchError extends Error {
   constructor(
     readonly code: SafeFetchCode,
     readonly status?: number,
-    /** 429 and 403: the Retry-After header in ms, when the server sent one. */
+    /** 429 and 403: the Retry-After header in ms, when the server sent one. rate_capped: the wait it refused. */
     readonly retryAfterMs?: number,
   ) {
     super(status ? `${code} (${status})` : code);

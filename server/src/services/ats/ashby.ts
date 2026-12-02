@@ -68,12 +68,16 @@ export function normalizeAshby(body: unknown, board: string): NormalizedJob[] {
     });
 }
 
-/** Public posting API: GET api.ashbyhq.com/posting-api/job-board/{name}, no key needed. */
+/**
+ * Public posting API: GET api.ashbyhq.com/posting-api/job-board/{name}, no key needed. It has no paging and sends each
+ * description twice (HTML and plain): measured 2026-12, OpenAI 863 postings and 15 MB, about 17 KB a posting. 24 MiB
+ * (about 1,400 postings) is Greenhouse's cap, so the memory budget in services/safe-fetch.ts still holds.
+ */
 export const ashby: AtsAdapter = {
   provider: "ashby",
   async fetchBoard(boardToken, req = {}) {
     const url = `https://${HOST}/posting-api/job-board/${encodeURIComponent(boardToken)}?includeCompensation=true`;
-    const res = await getJson(url, { host: HOST, maxBytes: 12 * MiB, etag: req.etag, fetcher: req.fetcher });
+    const res = await getJson(url, { host: HOST, maxBytes: 24 * MiB, timeoutMs: 30_000, etag: req.etag, fetcher: req.fetcher });
     if (res.status === 404) throw new BoardNotFoundError("ashby", boardToken);
     if (res.status === 304) return { kind: "not_modified" };
     return { kind: "listing", postings: normalizeAshby(res.body, boardToken), etag: res.etag };
