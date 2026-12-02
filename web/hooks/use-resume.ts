@@ -15,7 +15,7 @@ export function useResume() {
 export function useResumeDetail(id: string | null) {
   return useApiQuery({
     queryKey: ["resumes", "detail", id],
-    queryFn: () => api<{ resume: ResumeDetail }>(`/resumes/${id}`).then((r) => r.resume),
+    queryFn: () => api<{ resume: ResumeDetail }>(`/resumes/${encodeURIComponent(id ?? "")}`).then((r) => r.resume),
     enabled: id !== null,
   });
 }
@@ -30,7 +30,7 @@ export function useResumeActions(resumeId: string | null = null) {
     /** 422 truth_lock lists the uncited lines in error.details.lineIds. */
     save: useMutation({
       mutationFn: (input: ResumeInput) =>
-        (resumeId ? put<{ resume: Resume }>(`/resumes/${resumeId}`, input) : put<{ resume: Resume }>("/resume", input)).then((r) => r.resume),
+        (resumeId ? put<{ resume: Resume }>(`/resumes/${encodeURIComponent(resumeId)}`, input) : put<{ resume: Resume }>("/resume", input)).then((r) => r.resume),
       onSuccess: (resume) => {
         if (resumeId) {
           qc.setQueryData(["resumes", "detail", resumeId], resume);
@@ -71,9 +71,9 @@ export function useResumeLibraryActions() {
       mutationFn: (v: { sourceId: string; name: string }) => post<{ resume: ResumeDetail }>("/resumes", { from: "duplicate", ...v }).then((r) => r.resume),
       onSuccess: done,
     }),
-    rename: useMutation({ mutationFn: (v: { id: string; name: string }) => patch(`/resumes/${v.id}`, { name: v.name }), onSuccess: done }),
-    setDefault: useMutation({ mutationFn: (id: string) => post(`/resumes/${id}/default`), onSuccess: done }),
-    remove: useMutation({ mutationFn: (id: string) => api(`/resumes/${id}`, { method: "DELETE" }), onSuccess: done }),
+    rename: useMutation({ mutationFn: (v: { id: string; name: string }) => patch(`/resumes/${encodeURIComponent(v.id)}`, { name: v.name }), onSuccess: done }),
+    setDefault: useMutation({ mutationFn: (id: string) => post(`/resumes/${encodeURIComponent(id)}/default`), onSuccess: done }),
+    remove: useMutation({ mutationFn: (id: string) => api(`/resumes/${encodeURIComponent(id)}`, { method: "DELETE" }), onSuccess: done }),
   };
 }
 

@@ -8,7 +8,7 @@ export const profileCount = (rows: ResumeSummary[]) => new Set(rows.map((r) => r
 export const atLimit = (rows: ResumeSummary[], limit: number) => profileCount(rows) >= limit;
 
 export const limitText = (limit: number) =>
-  `Your plan keeps ${limit} resume profile${limit === 1 ? "" : "s"}. Paid plans are not open yet, so you cannot add more right now. See the pricing page for what each plan includes.`;
+  `Your plan keeps ${limit} resume profile${limit === 1 ? "" : "s"}. See the pricing page for plans with more.`;
 
 /** Plain words for a failed action; a 403 gets the plan wording, a 409 keeps the server's own sentence. */
 export function actionError(err: unknown, limit: number): string {

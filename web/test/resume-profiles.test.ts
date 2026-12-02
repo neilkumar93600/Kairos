@@ -12,7 +12,7 @@ describe("resume profile limit", () => {
   it("403 says paid plans are not open and uses the plan number", () => {
     const m = actionError(new ApiError(403, "forbidden", "x"), 3);
     expect(m).toBe(limitText(3));
-    expect(m).toMatch(/not open yet/);
+    expect(m).toMatch(/pricing page/);
     expect(m).toMatch(/3 resume profiles/);
   });
   it("other errors get plain words", () => expect(actionError(new Error("boom"), 1)).toMatch(/Try again/));
