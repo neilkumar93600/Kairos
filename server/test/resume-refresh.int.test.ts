@@ -175,6 +175,45 @@ describe.skipIf(!hasTestDb)("the base resume follows confirmed facts (T-017.3)",
     expect(offered).toEqual(expect.arrayContaining([late.id, sql1.id, app1.id]));
   });
 
+  describe("after a refill, a save within 10 minutes still counts as the user's (appsec M2)", () => {
+    const refilled = async () => {
+      const [sqlFact, excel] = [await fact(me.id, "skill", "SQL", false), await fact(me.id, "skill", "Excel", false)];
+      await confirm([sqlFact.id, excel.id]);
+      const doc = await read();
+      expect(texts(doc)).toEqual(["SQL", "Excel"]);
+      return doc;
+    };
+    const withoutSkills = (doc: ResumeInput, keep: (text: string) => boolean): ResumeInput => ({
+      ...doc,
+      sections: doc.sections.map((s) => (s.kind === "skills" ? { ...s, entries: s.entries.map((e) => ({ ...e, lines: e.lines.filter((l) => keep(l.text)) })) } : s)),
+    });
+
+    it("a deleted line stays gone on the next read", async () => {
+      const doc = await refilled();
+      expect((await request(app).put(`/api/resumes/${baseId}`).send(withoutSkills(doc, (t) => t !== "Excel"))).status).toBe(200);
+      // snapshot_resume folded that save into the refill's snapshot: no user revision exists, the row's updated_at says it.
+      const users = await tdb.select().from(schema.resumeRevisions).where(eq(schema.resumeRevisions.createdBy, "user"));
+      expect(users).toEqual([]);
+      expect(texts(await read())).toEqual(["SQL"]);
+      expect(texts(await read("/api/resume"))).toEqual(["SQL"]);
+    });
+
+    it("a resume emptied of every line stays empty on the next read", async () => {
+      const doc = await refilled();
+      const empty: ResumeInput = { ...doc, sections: doc.sections.map((s) => ({ ...s, entries: [] })) };
+      expect((await request(app).put(`/api/resumes/${baseId}`).send(empty)).status).toBe(200);
+      expect(texts(await read())).toEqual([]);
+      expect(texts(await read("/api/resume"))).toEqual([]);
+    });
+
+    it("with no user action since, a newly confirmed fact still refills", async () => {
+      await refilled();
+      const python = await fact(me.id, "skill", "Python", false);
+      await confirm([python.id]);
+      expect(texts(await read())).toEqual(["SQL", "Excel", "Python"]);
+    });
+  });
+
   it("never places another user's facts, and another user's resume is a 404 (INV-11)", async () => {
     const other = await user();
     // Another user's confirmed facts: typed ones (no profile, which citable also reads) and on their own profile. A fact
