@@ -3,18 +3,12 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { DEFAULT_PREFERENCES, preferencesSchema, SENIORITY_LEVELS, WORK_AUTHORIZATIONS, type Preferences } from "@auto-career/shared";
 import { useProfileActions } from "@/hooks/use-profile";
+import { AUTH_LABEL } from "@/lib/work-authorization";
 import { Button } from "../../shared/button";
 import { ErrorNote } from "../../shared/error-note";
 import { Input, Select, Textarea } from "../../shared/field";
 import { Panel } from "../../shared/panel";
 import { StatusWord } from "../../shared/status";
-
-export const AUTH_LABEL: Record<(typeof WORK_AUTHORIZATIONS)[number], string> = {
-  citizen_or_pr: "Citizen or permanent resident",
-  needs_sponsorship_now: "Need visa sponsorship now",
-  needs_sponsorship_later: "Will need sponsorship later",
-  opt_stem_opt: "On OPT or STEM OPT",
-};
 
 /** Control id per schema key (focus goes to the first invalid one) and the message a person reads; zod's own are for developers. */
 const FIELD: Record<keyof Preferences, { id: string; error: string }> = {
