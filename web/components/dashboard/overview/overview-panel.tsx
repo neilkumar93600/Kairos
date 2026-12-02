@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowUpRight } from "@phosphor-icons/react";
 import { useApplications } from "@/hooks/use-applications";
 import { useMatches } from "@/hooks/use-matches";
@@ -60,10 +62,16 @@ export function OverviewPanel() {
   const matches = useMatches();
   const drafts = useApplications("draft");
   const submitted = useApplications("submitted");
+  const router = useRouter();
+  // R1 (onboarding v2 spec 4): setup not done goes to the wizard, also when sign-in could not read /api/me and fell back here.
+  const unfinished = !!me.data && me.data.onboardingStep !== "done";
+  useEffect(() => {
+    if (unfinished) router.replace("/onboarding");
+  }, [unfinished, router]);
 
   if (me.error) return <Retry error={me.error} onRetry={() => me.refetch()} />;
   // The checklist waits for facts and rules inside the skeleton, so it never pops in above loaded figures.
-  if (!me.data || facts.isPending || profile.isPending)
+  if (!me.data || unfinished || facts.isPending || profile.isPending)
     return (
       <div className="flex max-w-5xl flex-col gap-6" aria-busy="true" aria-label="Loading">
         <Skeleton className="h-74 w-full rounded-card lg:h-42" />

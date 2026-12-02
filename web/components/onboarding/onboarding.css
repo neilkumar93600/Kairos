@@ -211,6 +211,34 @@
   .ob-done__go .ob-link { display: inline-flex; align-items: center; margin: 0; }
   @container (min-width: 540px) { .ob-done { padding: 32px; } }
 
+  /* ===== Check (O6): the name, then the facts by job or kind, each row the Profile's details cell ===== */
+  .ob-check { display: grid; gap: 20px; margin-top: 32px; }
+  .ob-check__count { margin: 0; color: var(--faint); font-size: 15px; }
+  .ob-check__title { margin: 0 0 4px; color: var(--ink); font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
+  .ob-check__list { margin: 0; padding: 0; list-style: none; }
+  .ob-check__all { display: grid; justify-items: start; gap: 12px; }
+  .ob-check__later { display: grid; justify-items: start; }
+  .ob-check__later .ob-text-btn { margin-left: -4px; }
+  .ob-check__later .ob-help { margin-top: 0; }
+  .ob-note--plain .ob-note__text { color: var(--body); }
+
+  /* ===== Done (O7): match rows with score and reasons, then where to go ===== */
+  .ob-done__line { display: flex; align-items: baseline; gap: 10px; }
+  .ob-done__line .ob-dot { translate: 0 -1px; }
+  .ob-matches { display: grid; margin: 24px 0 0; padding: 0; list-style: none; }
+  .ob-match { padding: 16px 0; border-top: 1px solid var(--ob-line); }
+  .ob-match__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+  .ob-match__title { min-width: 0; color: var(--ink); font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
+  .ob-match__company { display: block; color: var(--faint); font-size: 15px; font-weight: 400; }
+  .ob-match__score { flex: none; color: var(--ink); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .ob-match__reasons { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--body); font-size: 15px; }
+  .ob-done__primary { display: grid; justify-items: start; gap: 4px; max-width: 100%; }
+  .ob-done__primary .ob-help { margin: 0; }
+  .ob-done__refusal { flex-wrap: wrap; margin-top: 12px; }
+  .ob-done__refusal .ob-link { margin: 0; }
+  /* a refused queue (already queued, company cap) is information, not a failure */
+  .ob-done__refusal--info { color: var(--body); }
+
   /* ===== Footer and text buttons ===== */
   /* A failed save's message takes the footer's first line, above Back and Continue. */
   .ob-error { display: flex; flex-basis: 100%; align-items: flex-start; gap: 8px; margin: 0; color: var(--bad); font-size: 15px; }
