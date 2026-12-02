@@ -9,13 +9,18 @@ export type SensitiveKind = "eeo" | "work_authorization" | "sponsorship" | "sala
 // "green card sponsorship" still lands on sponsorship through the first rule. Broad on purpose: a false positive only
 // shows "AI never drafts this answer", a false negative sends a protected question to a model.
 const RULES: [SensitiveKind, RegExp][] = [
-  ["sponsorship", /\b(sponsor\w*|visa|h-?1b)\b/i],
+  ["sponsorship", /\b(sponsor\w*|visas?|h-?1-?b|h-?4)\b/i],
   [
     "work_authorization",
-    /\b(authori[sz]ed|authori[sz]ation|eligible|legally|right) to work\b|\bwork (authori[sz]ation|permit)\b|\b(citizen\w*|green card|permanent resident\w*|immigration|legally (\w+ ){0,2}work)\b/i,
+    // Visa-status words OPT and STEM OPT students actually type (appsec T-015.7 M1): OPT, CPT, EAD, F-1, J-1, L-1, O-1, TN.
+    /\b(authori[sz]ed|authori[sz]ation|eligible|legally|right|allowed) to work\b|\bwork (authori[sz]ation|permit)\b|\b(citizen\w*|green[- ]?card|permanent resident\w*|immigration|legally (\w+ ){0,2}work|stem opt|opt|cpt|ead|f-?1|j-?1|l-?1|o-?1|tn visa|tn status)\b/i,
   ],
   ["salary", /\b(salary|salaries|compensation|desired pay|expected pay|pay (expectations?|range)|hourly rate|ctc|stipend|remuneration|pay)\b/i],
-  ["eeo", /\b(disabilit\w*|disabled|veteran|gender|race|racial|ethnic\w*|sexual orientation|pronouns?|hispanic|latino|latina|latinx|transgender|eeo|lgbtq\w*)\b/i],
+  [
+    "eeo",
+    // Health, pregnancy, sexuality and national origin are protected too (appsec T-015.7 M1).
+    /\b(disabilit\w*|disabled|veteran|gender|race|racial|ethnic\w*|sexual orientation|sexuality|pronouns?|hispanic|latino|latina|latinx|transgender|eeo|lgbtq\w*|pregnan\w*|medical|health condition\w*|mental health|adhd|autis\w*|national origin|country of origin|indians?)\b/i,
+  ],
   // Personal details and government ids, as dropSensitiveLines treats them in resumes (llm/redact.ts).
   [
     "personal",
