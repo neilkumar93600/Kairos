@@ -1,13 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MagnifyingGlassMinus, MagnifyingGlassPlus } from "@phosphor-icons/react";
 import type { Resume, ResumeEntry, ResumeLine, ResumeSection, ResumeSuggestion } from "@auto-career/shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { EmptyEm, EmptyState } from "../shared/empty-state";
 import { Citations, IconButton, tabList, tabTrigger } from "./bits";
-import { PAGE_CONTENT_PX } from "./model";
+import { DEFAULT_TEMPLATE, PAGE_CONTENT_PX } from "./model";
 import { SuggestionActions } from "./review";
 import { useWs } from "./workspace";
 
@@ -146,7 +146,13 @@ export function ResumeDocument({ doc, print, highlight, redlines }: { doc: Resum
   }
 
   return (
-    <article className="rdoc" data-density={doc.density} aria-label={print ? undefined : `${doc.contact.name || "Your"} resume`}>
+    <article
+      className="rdoc"
+      data-density={doc.density}
+      data-template={doc.templateId ?? DEFAULT_TEMPLATE}
+      style={doc.accent && doc.templateId !== "minimal" ? ({ "--accent": doc.accent } as CSSProperties) : undefined}
+      aria-label={print ? undefined : `${doc.contact.name || "Your"} resume`}
+    >
       <H1 className="rdoc-name">{doc.contact.name || "Your name"}</H1>
       {contact.length ? <p className="rdoc-contact">{contact.join("  ·  ")}</p> : null}
       {doc.sections

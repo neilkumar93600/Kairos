@@ -38,6 +38,21 @@
 .rdoc li::marker { color: var(--ink); }
 .rdoc-para + .rdoc-para { margin-top: 2pt; }
 
+/*
+ * Templates (shared TEMPLATE_IDS). All stay one column of real text: they change type, rules and spacing only, so each
+ * reads the same to an applicant tracking system. The accent colours the name and section headings, nothing else.
+ */
+.rdoc .rdoc-name, .rdoc .rdoc-section-title { color: var(--accent, var(--ink)); }
+.rdoc[data-template="modern"] .rdoc-section-title { font-size: 9.5pt; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 0; padding-bottom: 0; }
+.rdoc[data-template="serif"], .rdoc[data-template="serif"] :is(h1, h2, h3, h4) { font-family: Georgia, "Times New Roman", serif; }
+.rdoc[data-template="serif"] .rdoc-name { font-weight: 400; font-size: 20pt; }
+.rdoc[data-template="compact"] { line-height: 1.2; }
+.rdoc[data-template="compact"] .rdoc-section { margin-top: 8pt; }
+.rdoc[data-template="compact"] .rdoc-entry + .rdoc-entry { margin-top: 4pt; }
+.rdoc[data-template="executive"] :is(.rdoc-name, .rdoc-contact) { text-align: center; }
+.rdoc[data-template="executive"] .rdoc-section-title { border-bottom: 1.5pt solid var(--accent, var(--ink)); }
+.rdoc[data-template="minimal"] .rdoc-section-title { border-bottom: 0; padding-bottom: 0; font-weight: 600; }
+
 /* Screen only: lines picked from Check or Job match, and the redlines of Suggested edits. */
 @media screen {
   .rdoc [data-highlight] { background: var(--sunk); box-shadow: 0 0 0 2pt var(--sunk); border-radius: 2pt; }

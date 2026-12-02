@@ -1,4 +1,4 @@
-import type { Resume, ResumeEntry, ResumeInput, ResumeLine, ResumeSection, ResumeSuggestion } from "@auto-career/shared";
+import type { JobFit, Resume, ResumeEntry, ResumeInput, ResumeLine, ResumeSection, ResumeSuggestion, TemplateId } from "@auto-career/shared";
 import type { Fact } from "@/hooks/use-profile";
 
 /*
@@ -98,7 +98,74 @@ export function visibleLines(doc: Resume): LineAt[] {
     .flatMap((section) => section.entries.filter((e) => !e.hidden).flatMap((entry) => entry.lines.map((line) => ({ section, entry, line }))));
 }
 
-export const toInput = (doc: Resume): ResumeInput => ({ name: doc.name, density: doc.density, contact: doc.contact, sections: doc.sections });
+/** The document the save routes take. Design fields go only when set, so an old row without them stays as it was. */
+export const toInput = (doc: Resume): ResumeInput => ({
+  name: doc.name,
+  density: doc.density,
+  contact: doc.contact,
+  sections: doc.sections,
+  ...(doc.templateId ? { templateId: doc.templateId } : {}),
+  ...(doc.accent !== undefined ? { accent: doc.accent } : {}),
+  ...(doc.pageSize ? { pageSize: doc.pageSize } : {}),
+  ...(doc.level ? { level: doc.level } : {}),
+  ...(doc.headline !== undefined ? { headline: doc.headline } : {}),
+});
+
+/* ---- templates: every one single-column and ATS-safe (shared TEMPLATE_IDS, PRD 7.1) ---- */
+
+export const TEMPLATES: { id: TemplateId; name: string; note: string }[] = [
+  { id: "kairos-single-v1", name: "Classic", note: "Sans serif, hairline rules" },
+  { id: "modern", name: "Modern", note: "Small capital headings" },
+  { id: "serif", name: "Serif", note: "Book serif throughout" },
+  { id: "compact", name: "Compact", note: "Tighter spacing" },
+  { id: "executive", name: "Executive", note: "Centred name, heavier rules" },
+  { id: "minimal", name: "Minimal", note: "No rules, no colour" },
+];
+export const DEFAULT_TEMPLATE: TemplateId = "kairos-single-v1";
+
+/** Heading colours for the document (not the app chrome). Null is ink. Each reaches 4.5:1 on white. */
+export const ACCENTS: { value: string | null; name: string }[] = [
+  { value: null, name: "Ink" },
+  { value: "#1F4E79", name: "Navy" },
+  { value: "#0F5C6B", name: "Teal" },
+  { value: "#8B1E3F", name: "Wine" },
+  { value: "#7A1F1F", name: "Oxblood" },
+  { value: "#8A4300", name: "Rust" },
+];
+
+/** WCAG contrast of a #rrggbb colour against white. */
+export function contrastOnWhite(hex: string) {
+  const ch = (i: number) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 1.05 / (0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5) + 0.05);
+}
+
+/* ---- Job match keywords: truth lock (INV-2). Only a confirmed fact can put a keyword on the page. ---- */
+
+export type KeywordPlan =
+  | { kind: "in_resume" }
+  /** Confirmed facts back the term: it may go into Skills, citing exactly these. */
+  | { kind: "add"; factIds: string[] }
+  /** Facts back it but none is confirmed yet: confirm first; nothing is added. */
+  | { kind: "confirm"; factIds: string[] }
+  /** No fact of the user's backs it: the only way on is the user adding one, in their words, if it is true. */
+  | { kind: "not_in_facts" };
+
+export function keywordPlan(k: Pick<JobFit["keywords"][number], "term" | "factIds">, resumeText: string, facts: FactMap): KeywordPlan {
+  if (resumeText.toLowerCase().includes(k.term.toLowerCase())) return { kind: "in_resume" };
+  const known = k.factIds.filter((id) => facts.has(id));
+  const confirmed = known.filter((id) => facts.get(id)!.confirmed);
+  if (confirmed.length) return { kind: "add", factIds: confirmed };
+  if (known.length) return { kind: "confirm", factIds: known };
+  return { kind: "not_in_facts" };
+}
+
+/** Adds a keyword to Skills only when the plan says confirmed facts back it; any other plan leaves the document alone. */
+export function addKeyword(doc: Resume, skillsId: string, term: string, plan: KeywordPlan): Resume {
+  return plan.kind === "add" && plan.factIds.length ? addLine(doc, skillsId, null, term, plan.factIds) : doc;
+}
 
 /** What Create draft sends to PATCH /applications/:id: the printed lines, each labelled with its section's title. */
 export const toDraftLines = (doc: Resume): ResumeLine[] => visibleLines(doc).map(({ section, line }) => ({ ...line, section: section.title }));
@@ -144,7 +211,16 @@ export interface Measure {
   longLineIds: string[];
 }
 
-export type CheckTarget = { label: string; lineId?: string; sectionId?: string; entryId?: string; contact?: boolean };
+/** The four headline numbers of the Score tab. Null while facts or the page measure load. */
+export interface CheckStats {
+  completion: { done: number; of: number };
+  cited: { done: number; of: number } | null;
+  pages: number | null;
+  /** Experience and project lines that carry a number. */
+  metrics: { done: number; of: number };
+}
+
+export type CheckTarget ={ label: string; lineId?: string; sectionId?: string; entryId?: string; contact?: boolean };
 
 export interface Check {
   id: string;
@@ -220,11 +296,29 @@ export function resumeCheck(doc: Resume, facts: FactMap | null, measure: Measure
     .flatMap((s) => s.entries.filter((e) => !e.hidden && !e.meta?.trim()).map((e) => ({ label: `${s.title}: ${clip(e.heading || "Untitled entry")}`, sectionId: s.id, entryId: e.id })));
   add("dates", "Every entry has dates", undated, "Each role, project, degree and certificate shows its dates.", `${plural(undated.length, "entry", "entries")} ha${undated.length === 1 ? "s" : "ve"} no dates.`);
 
+  // A line that cites a fact holding a number but drops the number. Only the user's own numbers count (truth lock).
+  const results = lines.filter(({ section }) => section.kind === "experience" || section.kind === "projects");
+  const hasNumber = (t: string) => /\d/.test(t);
+  const dropped = facts
+    ? results.filter(({ line }) => !hasNumber(line.text) && line.factIds.some((id) => facts.get(id)?.confirmed && hasNumber(facts.get(id)!.text)))
+    : null;
+  lineCheck("metrics", "Lines keep the numbers your facts hold", dropped && dropped.map(lineTarget), "Where a cited fact has a number, the line shows it.",
+    `${plural(dropped?.length ?? 0, "line")} cite${dropped?.length === 1 ? "s" : ""} a fact with a number but leave${dropped?.length === 1 ? "s" : ""} it out.`);
+
+  const shown = doc.sections.filter((s) => !s.hidden);
+  const stats: CheckStats = {
+    completion: { done: 4 - missing.length + shown.length - empty.length, of: 4 + shown.length },
+    cited: facts ? { done: lines.filter(({ line }) => line.factIds.length && !unconfirmedIds(line.factIds, facts).length).length, of: lines.length } : null,
+    pages: measure?.pages ?? null,
+    metrics: { done: results.filter(({ line }) => hasNumber(line.text)).length, of: results.length },
+  };
+
   const counted = checks.filter((c) => c.status === "pass" || c.status === "fail");
   const passed = counted.filter((c) => c.status === "pass").length;
   const pending = checks.filter((c) => c.status === "pending").length;
-  if (!lines.length) return { score: null, basis: "No score until the page has lines that cite your facts", checks };
+  if (!lines.length) return { score: null, basis: "No score until the page has lines that cite your facts", checks, stats };
   return {
+    stats,
     score: counted.length ? Math.round((passed / counted.length) * 100) : null,
     basis: `${passed} of ${counted.length} checks pass${pending ? `, ${pending} still measuring` : ""}`,
     checks,
