@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useMe } from "@/hooks/use-me";
 import { connectExtension, isExtensionInstalled } from "@/lib/extension";
 import { Button } from "../../shared/button";
 import { StatusWord } from "../../shared/status";
 
 export function ExtensionConnect() {
+  const cloudApplier = useMe().data?.plan.cloudApplier ?? false;
   const [installed, setInstalled] = useState<boolean | null>(null);
   const [state, setState] = useState<"idle" | "connecting" | "connected" | "failed">("idle");
 
@@ -18,7 +21,16 @@ export function ExtensionConnect() {
   }, []);
 
   if (installed === false) {
-    return <p className="text-sm text-body">Install the Kairos extension from the Chrome Web Store, then reload this page.</p>;
+    return (
+      <div className="flex flex-col gap-2 text-sm text-body">
+        <p className="font-medium text-ink">Extension not found in this browser</p>
+        <p>Kairos is not on the Chrome Web Store yet. Contact us for the extension file and install steps.</p>
+        <Link href="/contact" className="inline-flex min-h-11 items-center self-start text-ink underline underline-offset-4">
+          Contact us
+        </Link>
+        {cloudApplier ? <p>The cloud applier on Pro and Max sends approved applications without the extension.</p> : null}
+      </div>
+    );
   }
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

@@ -6,7 +6,7 @@ import type { EmailKind } from "@auto-career/shared";
 import { useInbox } from "@/hooks/use-inbox";
 import { markInboxSeen } from "@/hooks/use-inbox-seen";
 import { formatRelative } from "@/lib/utils";
-import { ButtonLink } from "../../shared/button";
+import { ForwardingQuick } from "../settings/forwarding-address";
 import { EmptyEm, EmptyState } from "../../shared/empty-state";
 import { ErrorNote } from "../../shared/error-note";
 import { Panel } from "../../shared/panel";
@@ -70,8 +70,8 @@ function List() {
     return (
       <EmptyState
         title={<>No <EmptyEm>replies</EmptyEm> yet</>}
-        body="Set up the forwarding filter in Settings. Confirmations, interview invites and rejections then land here, tagged to the right application."
-        action={<ButtonLink href="/settings/forwarding">Set up forwarding</ButtonLink>}
+        body="Forward an employer's email to your private address and it lands here."
+        action={<ForwardingQuick />}
       />
     );
 
