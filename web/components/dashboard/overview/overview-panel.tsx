@@ -9,18 +9,19 @@ import { useMatches } from "@/hooks/use-matches";
 import { useMe } from "@/hooks/use-me";
 import { useFacts, useProfile } from "@/hooks/use-profile";
 import { formatDate } from "@/lib/utils";
-import { Button, ButtonLink } from "../../shared/button";
+import { Button } from "../../shared/button";
 import { ErrorNote } from "../../shared/error-note";
 import { DataRow, Panel } from "../../shared/panel";
 import { Skeleton } from "../../shared/skeleton";
-import { EmptyEm, EmptyState } from "../../shared/empty-state";
 import { useLatestImport } from "../../shared/resume-upload";
+import { AppRail } from "../rail/app-rail";
 import { InterviewCard } from "./interview-card";
 import { resumeItem } from "./resume-step";
+import { SearchStatus } from "./search-status";
 import { SetupChecklist } from "./setup-checklist";
 import { SubmittedChart } from "./submitted-chart";
 
-/** One column; the right rail from xl is the dashboard layout's, shared by every page (T-014). */
+/** One column. From xl the right rail is the dashboard layout's, shared by every page (T-014); below xl it stacks here. */
 const GRID = "min-w-0";
 
 /**
@@ -76,9 +77,9 @@ export function OverviewPanel() {
   }, [unfinished, router]);
 
   if (me.error) return <Retry error={me.error} onRetry={() => me.refetch()} />;
-  // The checklist waits for facts, rules and the latest import inside the skeleton, so it never pops in above loaded
-  // figures or flashes "Add your resume" before the import says it is reading.
-  if (!me.data || unfinished || facts.isPending || profile.isPending || latest.pending)
+  // Only `me` holds the page: it carries the credits figure and the onboarding redirect, and a user on the way to the
+  // wizard should not see the overview flash first. Every other section renders as its own query lands (T-016.6).
+  if (!me.data || unfinished)
     return (
       <div className={GRID} aria-busy="true" aria-label="Loading">
         <div className="flex flex-col gap-6">
@@ -93,12 +94,19 @@ export function OverviewPanel() {
   const draftCount = drafts.error ? null : drafts.data?.length;
   const recent = [...(submitted.data ?? [])].sort((a, b) => (b.submittedAt ?? "").localeCompare(a.submittedAt ?? "")).slice(0, 5);
 
-  // The next step now lives in GreetingHeader, beside the page title.
+  // The next step lives in GreetingHeader, beside the page title.
   return (
     <div className={GRID}>
       <div className="flex min-w-0 flex-col gap-6">
-        {/* If either query failed, done is unknown: leave the checklist out rather than nag about finished steps. */}
-        {facts.data && profile.data ? (
+        {/* The checklist alone waits for facts, rules and the latest import, in a skeleton of its own, so it never
+            flashes "Add your resume" before the import says it is reading. If facts or rules failed, done is unknown:
+            leave it out rather than nag about finished steps. */}
+        {facts.isPending || profile.isPending || latest.pending ? (
+          <div data-loading="setup">
+            {/* About the two-item checklist's height, so most accounts see no jump when it lands. */}
+            <Skeleton className="h-67 w-full rounded-card" />
+          </div>
+        ) : facts.data && profile.data ? (
           <SetupChecklist
             me={me.data}
             resume={resumeItem({ facts: facts.data, parse: latest.parse, failure: latest.failure, setupDone: me.data.onboardingStep === "done" })}
@@ -114,49 +122,36 @@ export function OverviewPanel() {
           <Figure label="Submitted" value={submitted.error ? null : submitted.data?.length} href="/applications" />
         </div>
 
-        {submitted.data ? (
-          <SubmittedChart submittedAt={submitted.data.map((a) => a.submittedAt)} />
-        ) : (
+        {submitted.error ? (
           <Panel title="Submitted per day" description="The last 14 days.">
-            {submitted.error ? <Retry error={submitted.error} onRetry={() => submitted.refetch()} /> : <Skeleton className="h-71 w-full" />}
+            <Retry error={submitted.error} onRetry={() => submitted.refetch()} />
           </Panel>
+        ) : !submitted.data ? (
+          <Skeleton className="h-96 w-full rounded-card" />
+        ) : submitted.data.length === 0 ? (
+          // No history yet: what Kairos is doing replaces an empty chart and an empty activity list.
+          <SearchStatus prefs={profile.data?.preferences} newMatches={newMatches} />
+        ) : (
+          <>
+            <SubmittedChart submittedAt={submitted.data.map((a) => a.submittedAt)} />
+            <Panel title="Recent activity" flush>
+              {recent.map((a) => (
+                <DataRow key={a.id} className="justify-between">
+                  <Link
+                    href={`/applications/${a.id}`}
+                    className="min-w-0 flex-1 truncate text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink"
+                  >
+                    {a.job.title}, <span className="text-body">{a.company.name}</span>
+                  </Link>
+                  {a.submittedAt ? <span className="text-sm text-body tabular-nums">{formatDate(a.submittedAt)}</span> : null}
+                </DataRow>
+              ))}
+            </Panel>
+          </>
         )}
 
-        <Panel title="Recent activity" flush>
-          {submitted.isLoading ? (
-            <div className="px-6 pb-6">
-              <Skeleton className="h-24 w-full" />
-            </div>
-          ) : submitted.error ? (
-            <div className="px-6 pb-6">
-              <Retry error={submitted.error} onRetry={() => submitted.refetch()} />
-            </div>
-          ) : recent.length === 0 ? (
-            <div className="px-6 pb-6">
-              <EmptyState flat
-                title={<><EmptyEm>Nothing submitted</EmptyEm> yet</>}
-                body="Applications you approve and send appear here, newest first."
-                action={
-                  <ButtonLink href={draftCount ? "/queue" : "/matches"} variant="secondary" size="sm">
-                    {draftCount ? "Review drafts" : "See matches"}
-                  </ButtonLink>
-                }
-              />
-            </div>
-          ) : (
-            recent.map((a) => (
-              <DataRow key={a.id} className="justify-between">
-                <Link
-                  href={`/applications/${a.id}`}
-                  className="min-w-0 flex-1 truncate text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink"
-                >
-                  {a.job.title}, <span className="text-body">{a.company.name}</span>
-                </Link>
-                {a.submittedAt ? <span className="text-sm text-body tabular-nums">{formatDate(a.submittedAt)}</span> : null}
-              </DataRow>
-            ))
-          )}
-        </Panel>
+        {/* Below xl the layout's rail column is hidden; its content stacks under the column here instead (T-016.6). */}
+        <AppRail className="md:grid md:grid-cols-2 md:items-start xl:hidden" />
       </div>
     </div>
   );

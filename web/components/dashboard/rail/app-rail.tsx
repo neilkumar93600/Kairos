@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useId } from "react";
 import { usePathname } from "next/navigation";
 import { CaretRight } from "@phosphor-icons/react";
 import { useMatches, type Match } from "@/hooks/use-matches";
 import { FitRing } from "../matches/match-card";
 import { Skeleton } from "../../shared/skeleton";
+import { cn } from "@/lib/utils";
 import { JobsRail } from "./jobs-rail";
 import { feedOf } from "../matches/jobs-feed";
 
@@ -18,11 +20,11 @@ export const topMatches = (matches: Match[], n = TOP) =>
 /**
  * The app-wide right rail from xl (T-014; was the overview's and the jobs page's, T-012/T-013): where prepared
  * applications stand and the best new matches. Mounted once by the dashboard layout, so it keeps its place and its
- * data between pages.
+ * data between pages. Below xl the overview stacks it under its own column (T-016.6), so it can mount twice.
  */
-export function AppRail() {
+export function AppRail({ className }: { className?: string }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className={cn("flex flex-col gap-6", className)}>
       <JobsRail />
       <TopMatches />
       {/* T-015: the assistant chat mounts here, at the rail's foot. Nothing renders until it ships. */}
@@ -32,14 +34,15 @@ export function AppRail() {
 
 function TopMatches() {
   const { data: matches, error } = useMatches();
+  const heading = useId(); // two copies can be in the DOM (overview below xl), so no fixed id
   const top = matches ? topMatches(matches) : [];
   return (
-    <section aria-labelledby="top-matches" className="glass-panel flex flex-col rounded-card p-2">
+    <section aria-labelledby={heading} className="glass-panel flex flex-col rounded-card p-2">
       <Link
         href="/matches"
         className="group flex items-center justify-between gap-3 rounded-input p-3 transition-colors duration-300 ease-out hover:bg-sunk/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink"
       >
-        <h2 id="top-matches" className="text-sm font-medium text-ink">
+        <h2 id={heading} className="text-sm font-medium text-ink">
           Top matches
         </h2>
         <span className="flex items-center gap-1 text-sm text-faint">
