@@ -40,6 +40,10 @@ export const DEFAULT_PREFERENCES: Omit<Preferences, "roles" | "workAuthorization
   maxApplicationsPerCompanyPer30Days: 2,
 };
 
+/** Fit of the application's match, on each GET /api/applications row; null when there is no scored match. */
+export const applicationFitSchema = z.object({ score: z.number(), reasons: z.array(z.string()) }).nullable();
+export type ApplicationFit = z.infer<typeof applicationFitSchema>;
+
 /** One answer in an application, editable in the review queue. */
 export const applicationAnswerSchema = z.object({
   fieldKey: z.string().min(1).max(200),
