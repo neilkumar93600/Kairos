@@ -1,6 +1,6 @@
 # data/companies.json
 
-The production company catalog, in the shape `npm run db:seed -- data/companies.json` takes (`scripts/seed-companies.ts`, `seedRow`).
+The production company catalog, in the shape `npm run db:seed -- data/companies.json` takes (a dry run; add `--apply` to write) (`scripts/seed-companies.ts`, `seedRow`).
 Each row is `{ ats, boardToken, name }`; the seed defaults the rest (`region: us`, `priority: false`, no domains, no careers URL).
 No sponsorship, size or priority facts are recorded: none were verified, so none are set.
 

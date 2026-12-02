@@ -352,6 +352,29 @@ describe.skipIf(!hasTestDb)("safe polling against Postgres", () => {
       expect(await poll.claimDueCompanies(db, 10)).toEqual([]);
     });
 
+    it("takes down a blocked board even when it is already stopped, closing the jobs it still has open (appsec L1)", async () => {
+      const c = await company({ active: false, inactiveReason: "board_not_found" });
+      await seedJobs(c.id, [1]);
+      await flags.setFlag(`block_board:greenhouse:${c.boardToken}`, true, "system:test");
+      const fetchBoard = board(listing([posting(1)]));
+      expect(await poll.pollCompany(c.id)).toEqual({ outcome: "blocked", added: 0, closed: 1 });
+      expect(fetchBoard).not.toHaveBeenCalled();
+      expect(await read(c.id)).toMatchObject({ active: false, inactiveReason: "owner", lastPollError: "blocked" });
+    });
+
+    it("a pasted link to a board whose stored company has a blocked domain is never read (appsec M1)", async () => {
+      const { fetchPostingFromBoard } = await import("../src/services/job-import");
+      const c = await company({ boardToken: `Acme-${randomUUID().slice(0, 8)}`, domains: ["careers.acme.example"] });
+      const other = await company({ domains: ["other.example"] });
+      await flags.setFlag("block_domain:acme.example", true, "system:test");
+      const fetchPosting = vi.spyOn(ats.atsAdapters.greenhouse, "fetchPosting").mockResolvedValue(posting(1));
+      expect(await fetchPostingFromBoard("greenhouse", c.boardToken.toLowerCase(), "1")).toBeNull();
+      expect(fetchPosting).not.toHaveBeenCalled();
+      expect(await fetchPostingFromBoard("greenhouse", other.boardToken, "1")).toMatchObject({ externalId: "1" });
+      // A board with no company row yet has no domains to match: only a block_board entry stops it.
+      expect(await fetchPostingFromBoard("greenhouse", "never-seen", "1")).toMatchObject({ externalId: "1" });
+    });
+
     it("takes down a board whose employer domain is blocked, and leaves other boards alone", async () => {
       const c = await company({ domains: ["jobs.acme.example"] });
       const other = await company({ domains: ["other.example"] });

@@ -9,7 +9,8 @@ import { boardBlocked, getFlags } from "../src/lib/flags";
 /**
  * Seeds the polled companies from a file the owner supplies (database-v10, matching-30; owner-actions/WP-23.md):
  *
- *   npm run db:seed -- path/to/companies.json [--dry-run]
+ *   npm run db:seed -- path/to/companies.json            # dry run: counts only, nothing kept
+ *   npm run db:seed -- path/to/companies.json --apply    # writes
  *
  * The file is a JSON array of { ats, boardToken, name, region?, careersUrl?, domains?, priority? }. Domains let a pasted
  * gh_jid link on that employer's site resolve to this board. Safe to rerun: an existing row keeps its state, except
@@ -17,7 +18,8 @@ import { boardBlocked, getFlags } from "../src/lib/flags";
  * audited like one. A company the owner stopped or that 404'd stays inactive. First polls spread over 30 minutes, so the seed does not burst.
  *
  * A board on the takedown blocklist (lib/flags.ts: block_board, or block_domain for any of its domains) is skipped, so a
- * re-seed never brings one back. --dry-run runs the same transaction and rolls it back: the counts are exact, nothing is kept.
+ * re-seed never brings one back. Without --apply it is a dry run: the same transaction, rolled back, so the counts are
+ * exact and nothing is kept (appsec L2: writing must be asked for).
  */
 
 const domain = z.string().regex(/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/, "a lower-case host name");
@@ -147,16 +149,19 @@ export async function seedCompanies(database: Db, all: SeedRow[], rand: () => nu
   });
 }
 
+/** The command line writes only when asked: without --apply it is a dry run (appsec L2). */
+export const isDryRun = (args: readonly string[]): boolean => !args.includes("--apply");
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const file = args.find((a) => !a.startsWith("--"));
   if (!file) {
-    console.error("usage: npm run db:seed -- path/to/companies.json [--dry-run]");
+    console.error("usage: npm run db:seed -- path/to/companies.json [--apply]   (without --apply: a dry run)");
     process.exit(2);
   }
   const rows = parseSeedFile(readFileSync(file, "utf8"));
-  const report = await seedCompanies(db(), rows, Math.random, { dryRun: args.includes("--dry-run") });
-  console.log(`${report.dryRun ? "dry run, nothing kept: " : ""}${report.written} companies written (${report.inserted} new), ${report.blocked.length} blocklisted skipped`);
+  const report = await seedCompanies(db(), rows, Math.random, { dryRun: isDryRun(args) });
+  console.log(`${report.dryRun ? "dry run, nothing kept (add --apply to write): " : ""}${report.written} companies written (${report.inserted} new), ${report.blocked.length} blocklisted skipped`);
   for (const b of report.blocked) console.log(`  blocked: ${b}`);
   await closeDb();
 }

@@ -14,7 +14,8 @@ import zlib from "node:zlib";
  */
 
 export const MiB = 1024 * 1024;
-export const USER_AGENT = "KairosBot/1.0 (+https://kairos.app/bot)";
+/** Names us and links the /bot page on the live web origin (the founder does not own kairos.app; T-007.6 appsec rework). */
+export const USER_AGENT = "KairosBot/1.0 (+https://kairos-seven-ashy.vercel.app/bot)";
 
 export type SafeFetchCode =
   | "ssrf_scheme"

@@ -239,6 +239,13 @@
       "when": 1796187972001,
       "tag": "0033_board_blocklist",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796211433747,
+      "tag": "0034_applier_job_company",
+      "breakpoints": true
     }
   ]
 }

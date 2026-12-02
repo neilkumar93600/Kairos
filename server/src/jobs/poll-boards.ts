@@ -411,8 +411,10 @@ async function applyListing(c: Company, board: Extract<BoardResult, { kind: "lis
  */
 export async function pollCompany(companyId: string): Promise<PollResult> {
   const [c] = await db().select().from(companies).where(eq(companies.id, companyId));
-  if (!c || (!c.active && c.inactiveReason !== "import_pending")) return result("skipped");
+  if (!c) return result("skipped");
+  // Before the inactive skip: a blocked board that is already stopped still has its open jobs closed.
   if (boardBlocked(await getFlags(), c.ats, c.boardToken, c.domains)) return takeDown(c);
+  if (!c.active && c.inactiveReason !== "import_pending") return result("skipped");
 
   const until = (await hostBackoff().until([c.apiHost!])).get(c.apiHost!);
   if (until) {

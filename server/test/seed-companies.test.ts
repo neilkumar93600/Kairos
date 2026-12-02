@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSeedFile } from "../scripts/seed-companies";
+import { isDryRun, parseSeedFile } from "../scripts/seed-companies";
 
 const row = { ats: "greenhouse", boardToken: "acme", name: "Acme" };
 
@@ -21,5 +21,13 @@ describe("parseSeedFile", () => {
 
   it("refuses a board listed twice", () => {
     expect(() => parseSeedFile(JSON.stringify([row, row]))).toThrow(/listed twice/);
+  });
+});
+
+describe("the seed command line (T-007.6 appsec L2)", () => {
+  it("is a dry run unless --apply is given", () => {
+    expect(isDryRun(["data/companies.json"])).toBe(true);
+    expect(isDryRun(["data/companies.json", "--dry-run"])).toBe(true);
+    expect(isDryRun(["data/companies.json", "--apply"])).toBe(false);
   });
 });

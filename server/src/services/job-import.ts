@@ -1,4 +1,7 @@
 import type { AtsProvider, Preferences } from "@auto-career/shared";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "../db/client";
+import { companies } from "../db/schema";
 import { HttpError } from "../lib/errors";
 import { boardBlocked, getFlags } from "../lib/flags";
 import { atsAdapters, type NormalizedJob, type Region } from "./ats";
@@ -170,7 +173,15 @@ export async function importJob(userId: string, url: string, io: ImportIo): Prom
 
 /**
  * Production fetch: the adapter's single-posting call against the provider's public API. A board on the takedown
- * blocklist (lib/flags.ts) is never read: the link answers as a posting not found.
+ * blocklist (lib/flags.ts) is never read, by its token or by a domain of its stored company row: the link answers as a
+ * posting not found.
  */
-export const fetchPostingFromBoard: ImportIo["fetchPosting"] = async (ats, token, id, region) =>
-  boardBlocked(await getFlags(), ats, token) ? null : atsAdapters[ats].fetchPosting(token, id, { region });
+export const fetchPostingFromBoard: ImportIo["fetchPosting"] = async (ats, token, id, region) => {
+  const [company] = await db()
+    .select({ domains: companies.domains })
+    .from(companies)
+    .where(and(eq(companies.ats, ats), sql`lower(${companies.boardToken}) = ${token.toLowerCase()}`))
+    .limit(1);
+  if (boardBlocked(await getFlags(), ats, token, company?.domains)) return null;
+  return atsAdapters[ats].fetchPosting(token, id, { region });
+};
