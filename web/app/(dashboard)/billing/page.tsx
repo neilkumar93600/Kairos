@@ -12,7 +12,7 @@ export default function BillingPage() {
   return (
     <>
       <BackToSettings />
-      <PageTitle title="Billing" body="Credits are only used when an application goes through. Failed submits never cost one." />
+      <PageTitle title="Billing" body="Credits are used only when an application goes through." />
       <Suspense fallback={null}>
         <CheckoutNote />
       </Suspense>

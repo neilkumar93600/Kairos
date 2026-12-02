@@ -46,7 +46,7 @@ function CreditUsage({ entries }: { entries: LedgerEntry[] }) {
   return (
     <Panel title="Credits used per day" description="The last 14 days. Refunded submits are not counted.">
       {total === 0 ? (
-        <EmptyState flat title={<>No <EmptyEm>credits</EmptyEm> used in the last 14 days</>} body="Each application that goes through is counted here on the day it was sent." />
+        <EmptyState flat title={<>No <EmptyEm>credits</EmptyEm> used in the last 14 days</>} body="Each application that goes through shows here on the day it was sent." />
       ) : (
         <>
           <ChartContainer config={usageConfig} className="aspect-auto h-44 w-full" role="img" aria-label={`${total} ${total === 1 ? "credit" : "credits"} used in the last 14 days`}>
@@ -76,26 +76,42 @@ function Retry({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   );
 }
 
-/** Balance, credits held and credits available as big figures, then credits used per day. Owns the error and retry. */
+/**
+ * What the balance area shows. Three figures only while credits are held (otherwise Balance and Available are the
+ * same number twice); the chart only once a submission has ever been charged. All numbers come from GET /credits.
+ */
+export function balanceView(data: { inFlight: number; entries: Pick<LedgerEntry, "reason">[] }) {
+  return { figures: data.inFlight > 0, chart: data.entries.some((e) => e.reason === "submission") };
+}
+
+/** Balance, credits held and credits available, or one line when none are held; then credits used per day. Owns the error and retry. */
 export function CreditBalance() {
   const { data, isLoading, error, refetch } = useCredits();
   if (isLoading)
     return (
-      <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading">
-        <Skeleton className="h-74 w-full rounded-card sm:h-46" />
-        <Skeleton className="h-80 w-full rounded-card" />
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading</span>
+        <Skeleton className="h-20 w-full rounded-card" />
       </div>
     );
   if (error) return <Retry error={error} onRetry={() => refetch()} />;
   if (!data) return null;
+  const view = balanceView(data);
   return (
     <>
-      <div className="glass-panel grid gap-1 rounded-card p-3 sm:grid-cols-3">
-        <Balance label="Balance" value={data.balance} note="Everything you hold right now." />
-        <Balance label="In flight" value={data.inFlight} note="Held for applications you approved." />
-        <Balance label="Available" value={data.available} note="What you can use on the next approval." />
-      </div>
-      <CreditUsage entries={data.entries} />
+      {view.figures ? (
+        <div className="glass-panel grid gap-1 rounded-card p-3 sm:grid-cols-3">
+          <Balance label="Balance" value={data.balance} note="Everything you hold right now." />
+          <Balance label="In flight" value={data.inFlight} note="Held for applications you approved." />
+          <Balance label="Available" value={data.available} note="What you can use on the next approval." />
+        </div>
+      ) : (
+        <p className="glass-panel flex items-baseline gap-3 rounded-card px-6 py-5 text-body">
+          <span className="text-[36px] leading-none font-light tracking-[-0.02em] text-ink tabular-nums">{data.available.toLocaleString("en-US")}</span>
+          {data.available === 1 ? "credit available" : "credits available"}
+        </p>
+      )}
+      {view.chart ? <CreditUsage entries={data.entries} /> : null}
     </>
   );
 }
@@ -110,7 +126,7 @@ export function CreditLedger() {
     <Panel title="Credit ledger" description="Newest first. One credit is used only when an application goes through." flush>
       {entries.length === 0 ? (
         <div className="px-6 pb-6">
-          <EmptyState flat title={<>No <EmptyEm>credit activity</EmptyEm> yet</>} body="Grants, submissions and refunds show up here as they happen." />
+          <EmptyState flat title={<>No <EmptyEm>credit activity</EmptyEm> yet</>} body="Grants, submissions and refunds appear here as they happen." />
         </div>
       ) : (
         <ul>

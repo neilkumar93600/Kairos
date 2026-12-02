@@ -1,0 +1,11 @@
+/*
+ * The /pricing plan cards inside Billing (T-016.8). Unlayered, so it wins over pricing.css (@layer components).
+ * - Columns follow the column the cards sit in, not the viewport: Billing shares the row with the sidebar and the rail.
+ * - The cards' "Start free" and "Choose {plan}" links go to /sign-up, which sends a signed-in user to /dashboard, so
+ *   they are hidden here. ponytail: hidden by CSS until PricingPlans takes a CTA prop (asked of marketing-site-engineer).
+ */
+.billing-plans { container-type: inline-size; }
+.billing-plans .pr-plans { margin-block-start: 16px; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 520px) { .billing-plans .pr-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 1000px) { .billing-plans .pr-plans { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.billing-plans .pr-btn { display: none; }
