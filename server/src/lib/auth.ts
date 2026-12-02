@@ -25,7 +25,7 @@ const OTP_SUBJECTS = {
   "change-email": "Confirm your new email for Kairos",
 } as const;
 
-/** `perIp`: the bucket is per address and client IP (IPv6 /56), so one network cannot use up another's tries. */
+/** `perIp`: the bucket is per address and client IP (IPv6 /48), so one network cannot use up another's tries. */
 type EmailLimit = [bucket: string, max: number, windowMs: number, perIp?: "perIp"];
 /** Every path that mails a code shares one bucket per address: it protects the inbox, not the endpoint. */
 const CODE_MAIL: EmailLimit[] = [["auth_otp_send_email", 3, 600_000]];
@@ -91,7 +91,8 @@ export async function limitByEmail(path: string, body: unknown, clientIp?: strin
   if (!limits || typeof email !== "string") return;
   const id = emailLimitId(email);
   for (const [bucket, max, windowMs, perIp] of limits) {
-    const key = perIp ? `${bucket}:${id}:${ipBucket(clientIp, 56) ?? "unknown"}` : `${bucket}:${id}`;
+    // /48, like the sign-up cap: one free /48 holds 256 /56s, enough to burn an owner's daily ceiling (appsec R1 M1).
+    const key = perIp ? `${bucket}:${id}:${ipBucket(clientIp, 48) ?? "unknown"}` : `${bucket}:${id}`;
     if ((await hit(key, windowMs)).count > max) {
       throw new APIError("TOO_MANY_REQUESTS", { message: "Too many attempts for this email. Try again later." });
     }

@@ -63,6 +63,13 @@ describe("limitByEmail", () => {
     await expect(limitByEmail("/email-otp/check-verification-otp", { email: "g@x.io", otp: "1" }, "198.51.100.99")).rejects.toMatchObject({ statusCode: 429 });
   });
 
+  it("keys code tries by IPv6 /48, so /56 subnets of one allocation share a bucket", async () => {
+    const tryCode = (ip: string) => limitByEmail("/sign-in/email-otp", { email: "h@x.io", otp: "1" }, ip);
+    for (let i = 0; i < 10; i++) await tryCode(`2001:db8:1:${(i * 256).toString(16)}::1`);
+    await expect(tryCode("2001:db8:1:ff00::1")).rejects.toMatchObject({ statusCode: 429 });
+    await expect(tryCode("2001:db8:2::1")).resolves.toBeUndefined();
+  });
+
   it("ignores other paths and bodies without an email", async () => {
     await limitByEmail("/get-session", { email: "d@x.io" });
     await limitByEmail("/sign-in/email", undefined);
