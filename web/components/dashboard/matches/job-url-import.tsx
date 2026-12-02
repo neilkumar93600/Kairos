@@ -11,10 +11,10 @@ import { Panel } from "../../shared/panel";
 const UNSUPPORTED = "That is not a Greenhouse, Lever or Ashby posting link. Paste the https address of the job page.";
 
 /** Paste a posting URL: checked here first, then imported; opens the resume workspace tailored to that job. */
-export function JobUrlImport() {
+export function JobUrlImport({ initialUrl = "" }: { initialUrl?: string }) {
   const router = useRouter();
   const importJob = useImportJob();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl);
   const [error, setError] = useState<string | null>(null);
   const [below, setBelow] = useState<{ jobId: string; reasons: string[] } | null>(null);
 
@@ -42,7 +42,7 @@ export function JobUrlImport() {
   };
 
   return (
-    <Panel title="Paste a job link" description="Found a job yourself? Kairos checks it against your fit bar, then tailors your resume to it.">
+    <Panel title="Add your own job" description="Found a job yourself? Paste its link. Kairos checks it against your fit bar, then tailors your resume to it.">
       <form onSubmit={submit} noValidate className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <Field label="Job posting link" htmlFor="job-url" hint="Greenhouse, Lever or Ashby." error={error ?? undefined}>

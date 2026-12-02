@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Matches" };
 export default function MatchesPage() {
   return (
     <>
-      <PageTitle title="Matches" body="Jobs that passed every hard rule and scored above your fit bar, best first." />
+      <PageTitle title="Matches" body="Jobs that cleared every rule and your fit bar, best fit first. Prepare one and it waits in your review queue; nothing is sent until you approve it." />
       <MatchList />
     </>
   );
