@@ -174,9 +174,10 @@ function Matches({ after }: { after?: ReactNode }) {
         {saved.isSuccess ? (
           <div role="group" aria-label="Show" className="glass-panel flex shrink-0 gap-1 self-start rounded-pill p-1">
             {[
-              // Counts are actionable matches only; the below-bar count is in its divider (T-017.1b).
+              // Matches counts actionable matches only; the below-bar count is in its divider (T-017.1b). Saved counts every
+              // saved job its list shows, under the bar too, so the number matches what the tab opens.
               { value: "all", label: "Matches", n: feed.length },
-              { value: "saved", label: "Saved", n: feed.filter((m) => savedIds.has(m.job.id)).length },
+              { value: "saved", label: "Saved", n: pool.filter((m) => savedIds.has(m.job.id)).length },
             ].map((t) => (
               <button
                 key={t.value}
