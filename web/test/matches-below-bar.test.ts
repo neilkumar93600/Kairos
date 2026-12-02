@@ -13,7 +13,16 @@ const mutation = { mutate, isPending: false, isError: false, variables: undefine
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/matches", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/hooks/use-matches", () => ({
-  useMatches: () => ({ data: state.matches, isLoading: false, error: null, refetch: vi.fn() }),
+  // Models the server's first page: score desc, 100 rows; plain is status new only, belowBar adds below_bar.
+  useMatches: ({ belowBar = false }: { belowBar?: boolean } = {}) => ({
+    data: (state.matches ?? [])
+      .filter((r) => r.status === "new" || (belowBar && r.status === "below_bar"))
+      .sort((x, y) => (y.score ?? -1) - (x.score ?? -1))
+      .slice(0, 100),
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useMatchesSummary: () => ({ data: state.summary }),
   useMatchActions: () => ({ queue: mutation, skip: mutation, save: mutation }),
   useSavedJobIds: () => ({ data: new Set<string>(), isSuccess: true }),
@@ -108,6 +117,30 @@ describe("Matches page with nothing above the bar (T-017.1)", () => {
     expect(html).not.toContain("Kairos scored"); // the numbers line only explains an empty feed
   });
 
+  it("counts only actionable matches in the tab and the jobs line; the divider carries the below-bar count (T-017.1b)", () => {
+    state.matches = [m("a", "new", 90), m("b", "below_bar", 72), m("c", "below_bar", 64)];
+    const html = page();
+    expect(html).toMatch(/>Matches<span[^>]*>1<\/span>/);
+    expect(html).toContain("1 job, best fit first");
+    expect(html).toContain("Under your fit bar of 85 · 2");
+  });
+
+  it("shows no jobs line and Matches 0 when only below-bar jobs exist (the live 'Matches 20' bug)", () => {
+    state.matches = Array.from({ length: 20 }, (_, i) => m(`b${i}`, "below_bar", 60 + (i % 12)));
+    const html = page();
+    expect(html).toMatch(/>Matches<span[^>]*>0<\/span>/);
+    expect(html).not.toMatch(/\d+ jobs?, best fit first/);
+    expect(html).toContain("Under your fit bar of 85 · 20");
+  });
+
+  it("keeps a new match with Prepare when 150 below_bar rows outscore it (T-017.1b)", () => {
+    state.matches = [...Array.from({ length: 150 }, (_, i) => m(`b${i}`, "below_bar", 80)), m("a", "new", 70)];
+    const html = page();
+    expect(html).toContain("Engineer a");
+    expect(html.match(/>Prepare application</g)).toHaveLength(1);
+    expect(html).toMatch(/>Matches<span[^>]*>1<\/span>/);
+  });
+
   it("keeps the collecting state when nothing was scored today and nothing is under the bar", () => {
     state.summary = summary({ scoredToday: 0, bestBelowBar: null, capReached: false });
     const html = page();
@@ -134,9 +167,9 @@ describe("feedSections (composable for T-017.2.5)", () => {
     const rows = [m("a", "new", 90), m("b", "below_bar", 72), m("d", "skipped", 60)];
     expect(feedSections(rows, 85).map((s) => [s.id, s.heading, s.matches.map((x) => x.id)])).toEqual([
       ["fit", null, ["a"]],
-      ["below", "Under your fit bar of 85", ["b"]],
+      ["below", "Under your fit bar of 85 · 1", ["b"]],
     ]);
-    expect(feedSections([m("b", "below_bar", 72)], null).map((s) => s.heading)).toEqual(["Under your fit bar"]);
+    expect(feedSections([m("b", "below_bar", 72)], null).map((s) => s.heading)).toEqual(["Under your fit bar · 1"]);
     expect(feedSections([], 85)).toEqual([]);
   });
 

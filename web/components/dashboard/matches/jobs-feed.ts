@@ -27,11 +27,15 @@ export interface FeedSection {
  * Splits a sorted, filtered list into the page's sections, empty ones dropped: the actionable feed (feedOf), then the
  * browse-only jobs under the bar (belowBarOf). Rows of any other status are in neither.
  */
-export const feedSections = (shown: Match[], fitBar: number | null): FeedSection[] =>
-  [
+export const feedSections = (shown: Match[], fitBar: number | null): FeedSection[] => {
+  const below = belowBarOf(shown);
+  // The below-bar count lives only in its divider; the page's tab and job counts are actionable matches (T-017.1b).
+  const bar = fitBar !== null ? `Under your fit bar of ${fitBar}` : "Under your fit bar";
+  return [
     { id: "fit", heading: null, matches: feedOf(shown) },
-    { id: "below", heading: fitBar !== null ? `Under your fit bar of ${fitBar}` : "Under your fit bar", matches: belowBarOf(shown) },
+    { id: "below", heading: `${bar} · ${below.length}`, matches: below },
   ].filter((s) => s.matches.length > 0);
+};
 
 export const FILTER_KEYS = ["where", "level", "work", "pay", "visa"] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
