@@ -1,7 +1,7 @@
 import Image from "next/image";
 import type { ParseStatus, Seniority, WorkAuthorization } from "@auto-career/shared";
-import { AUTH_LABEL } from "@/components/dashboard/preferences/preferences-form";
 import type { Source } from "@/lib/onboarding/flow";
+import { AUTH_LABEL } from "@/lib/work-authorization";
 
 const SCENES = [
   { src: "/landing/art/scene-a-dawn-valley.png", hour: "Dawn" },

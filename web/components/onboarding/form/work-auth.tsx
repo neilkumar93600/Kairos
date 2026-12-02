@@ -1,25 +1,21 @@
 "use client";
 
 import { WORK_AUTHORIZATIONS, type WorkAuthorization } from "@auto-career/shared";
-import { AUTH_LABEL } from "@/components/dashboard/preferences/preferences-form";
 import { Field, Select } from "@/components/shared/field";
-import { useMe } from "@/hooks/use-me";
 import { draftKey } from "@/lib/onboarding/form-facts";
-import { readSession, writeSession } from "@/lib/onboarding/session";
+import { readSession } from "@/lib/onboarding/session";
+import { AUTH_LABEL } from "@/lib/work-authorization";
 import { useWizard } from "../wizard";
 
-const key = (userId: string) => draftKey(userId, "work-auth");
-
-/** Kept for the rules step across a reload: the choice lives in wizard state, and only the rules step saves it. */
+/** Kept for the rules step across a reload: the choice lives in wizard state (setWorkAuthorization writes this key), and only the rules step saves it. */
 export function storedWorkAuthorization(userId: string): WorkAuthorization | null {
-  const v = readSession(key(userId));
+  const v = readSession(draftKey(userId, "work-auth"));
   return WORK_AUTHORIZATIONS.find((w) => w === v) ?? null;
 }
 
 /** The four WORK_AUTHORIZATIONS in plain words. Nothing to save here: the rules step sends it with the preferences. */
 export function WorkAuthSection() {
   const { state, setWorkAuthorization } = useWizard();
-  const user = useMe().data?.user.id ?? "";
   return (
     <div className="ob-fields">
       <div className="ob-wide">
@@ -27,11 +23,7 @@ export function WorkAuthSection() {
           <Select
             id="ob-work-auth"
             value={state.workAuthorization ?? ""}
-            onChange={(e) => {
-              const v = WORK_AUTHORIZATIONS.find((w) => w === e.target.value) ?? null;
-              setWorkAuthorization(v);
-              writeSession(key(user), v);
-            }}
+            onChange={(e) => setWorkAuthorization(WORK_AUTHORIZATIONS.find((w) => w === e.target.value) ?? null)}
           >
             <option value="">Choose one</option>
             {WORK_AUTHORIZATIONS.map((w) => (
