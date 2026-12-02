@@ -29,6 +29,20 @@
   /* Buttons stack full width on phones (the row's classes), and every action is at least 44 px tall, including the sm size. */
   .es-actions > * { min-block-size: 44px; }
 
+  /* ===== The preview: one Paper White card on the Bone box, card radius, hairline ring, no shadow. Full width on phones. ===== */
+  .es-preview { display: grid; gap: 12px; inline-size: 100%; max-inline-size: 560px; margin: 12px 0 0; }
+  .es-preview__card {
+    display: grid; gap: 12px; min-inline-size: 0; padding: 16px; text-align: start;
+    border-radius: var(--r-card); background: var(--surface); box-shadow: var(--edge); color: var(--ink);
+  }
+  /* SAMPLE chip (docs/DESIGN.md "Eyebrow Pill and SAMPLE Chip"): 22 px Bone pill, 12 px Deep Ash caps at +0.04em, 6.0:1. */
+  .es-sample {
+    justify-self: end; display: inline-flex; align-items: center; min-block-size: 22px; padding-inline: 8px;
+    border-radius: var(--r-pill); background: var(--sunk); color: var(--faint);
+    font: 500 12px / 1 var(--font-urbanist), ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .es-preview__body { min-inline-size: 0; overflow-wrap: anywhere; }
+
   /* ===== The fan. Default: rows, one per post, because rotated side cards are not readable in a narrow box. ===== */
   .es-fan-box { container-type: inline-size; display: grid; gap: 16px; inline-size: 100%; margin-block-start: 12px; }
   .es-fan { display: grid; gap: 8px; }

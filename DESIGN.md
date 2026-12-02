@@ -129,26 +129,16 @@ Neutral glass is applied exclusively when content layers over the painted landsc
 
 ## 5. Typography Rules
 
-Kairos deploys a disciplined 3-family typographic hierarchy:
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ 1. Instrument Serif  → The Signature Line (Hero & Closing)  │
-│ 2. Inter Tight       → Editorial Hierarchy (H1, H2, H3, Fig)│
-│ 3. Inter             → Technical Interface & Clean Prose    │
-└─────────────────────────────────────────────────────────────┘
-```
+Two families, as live in `web/app/layout.tsx` and `web/app/globals.css` (doc corrected 2026-12-02, T-016.1: this section named Inter and Inter Tight, which the owner replaced with Urbanist on 2026-10-23).
 
 ### Font Allocations
-1. **Instrument Serif (`--font-serif`):**
-   - **Role:** The human signature. Reserved for exactly four hero/art locations (`Job applications you would sign.`, the closing manifesto, and section anchors).
-   - **Characteristics:** 400 weight, tight line-height (`1.0` to `1.08`), subtle letter tracking (`-0.015em`). Never used for body or UI controls.
-2. **Inter Tight (`--font-display`):**
-   - **Role:** Architectural structure. Section headers (`H2`), dashboard view titles, and numerical metrics.
-   - **Characteristics:** 400 & 500 weight, strict negative tracking (`-0.045em` on numerals, `-0.035em` on `H2`). Gives crisp editorial geometry.
-3. **Inter (`--font-sans`):**
-   - **Role:** High-legibility technical communication. Body paragraphs, data cells, form controls, button labels, and code blocks.
-   - **Characteristics:** Weight 400 (regular) for prose, 500 (medium) for controls and table headers. Minimum body size: 16 px. Never drops below 12 px anywhere in the product.
+1. **Urbanist (`--font-urbanist`, behind `--font-sans`, `--font-display` and `--font-heading`):**
+   - **Role:** Everything: UI, body, headings and figures, on the site and in the signed-in app.
+   - **Weights:** 300 only for large figures at 40 px and up; 400 for paragraphs and headings; 500 for labels, buttons and nav; 600 for the footer. Tabular figures on all numbers.
+   - **Size floor:** body 16 px; nothing below 12 px anywhere in the product.
+2. **Instrument Serif (`--font-serif`):**
+   - **Role:** The signature. Exactly four landing lines on or beside painted art: the hero H1, the spotlight H2, the dark card H2 and the closing line.
+   - **Never:** body, nav, buttons, cards, anything under 36 px, or anything in the signed-in app.
 
 ---
 
@@ -189,7 +179,8 @@ Kairos deploys a disciplined 3-family typographic hierarchy:
 
 - **Grid Alignment:** 12-column responsive fluid grid with max-width boundaries:
   - Landing / Marketing: `max-w-7xl` (1280 px) with generous `px-6 lg:px-12` guttering.
-  - Dashboard & Workspaces: Fluid viewport layout with fixed 64 px icon/rail sidebar and dynamic splitter panes.
+  - Dashboard & Workspaces (as live in `web/app/(dashboard)/layout.tsx` and `web/components/layout/sidebar.tsx`; doc corrected 2026-12-02, T-016.1, from "fixed 64 px icon rail"): from 1024 px a frosted glass sidebar, 260 px expanded or a 76 px icon rail when collapsed, inset 12 px from the viewport edge. Content pads 16 / 24 / 40 px horizontally and caps at 1600 px; from 1280 px the app rail sits beside every page except the queue and resume workspaces. Below 1024 px the sidebar is gone and a fixed bottom tab bar is the navigation.
+  - Cards and panels: one radius, 16 px (`--r-card`; CEO decision 2026-12-02). The live token is still 20 px until `globals.css` changes; §6's "16 or 24 px" for cards is superseded, 24 px is for media only.
 - **Section Spacing Rhythm:**
   - Hero & Major Transitions: 96 px to 128 px vertical separation.
   - Component Clusters: 24 px to 32 px gap.
