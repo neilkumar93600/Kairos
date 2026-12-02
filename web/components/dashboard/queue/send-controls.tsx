@@ -56,6 +56,8 @@ export function ApproveError({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error instanceof ApiError ? error : null;
   if (e?.status === 402) {
+    // TODO(T-016.8): open the shared UpgradeDialog (components/shared/upgrade-dialog.tsx) here, and from the queue's
+    // "not enough credits" line, once it merges. Until then both link to Billing.
     return (
       <p role="alert" className="text-sm text-bad">
         Not approved. {e.message}.{" "}

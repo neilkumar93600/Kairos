@@ -424,7 +424,7 @@ export function ApplicationEditor({ detail }: { detail: ApplicationDetail }) {
 }
 
 /** A citation: points at the fact it uses. Unconfirmed and unknown facts say so in words. */
-function FactChip({ id, fact, loading, unavailable }: { id: string; fact: Fact | undefined; loading: boolean; unavailable: boolean }) {
+export function FactChip({ id, fact, loading = false, unavailable = false }: { id: string; fact: Fact | undefined; loading?: boolean; unavailable?: boolean }) {
   if (loading) return <Skeleton className="h-7 w-36 rounded-pill" />;
   const unknown = !fact && !unavailable;
   const prefix = unknown ? "Not in your profile" : !fact ? "Fact" : fact.confirmed ? (KIND[fact.kind] ?? fact.kind) : "Not confirmed";

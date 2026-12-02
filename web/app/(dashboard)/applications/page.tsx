@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Applications" };
 export default function ApplicationsPage() {
   return (
     <>
-      <PageTitle title="Applications" body="Everything approved, sent or failed, with a receipt for each one sent." />
+      <PageTitle title="Applications" body="Everything you approved, with a receipt for each one sent." />
       <ApplicationsTable />
     </>
   );

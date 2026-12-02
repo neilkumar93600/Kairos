@@ -145,25 +145,29 @@ function Matches() {
             ))}
           </div>
         ) : null}
-        <form role="search" onSubmit={search} className="relative min-w-0 flex-1">
-          <label htmlFor="jobs-q" className="sr-only">
-            Search your matches, or paste a job link to add it
-          </label>
-          <MagnifyingGlass aria-hidden size={18} weight="light" className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-icon" />
-          <input
-            id="jobs-q"
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search title, company or place, or paste a job link"
-            autoComplete="off"
-            className={`h-11 w-full rounded-pill border border-rule bg-surface pr-4 pl-11 text-[15px] text-ink placeholder:text-faint ${ring} focus-visible:outline-offset-2`}
-          />
-        </form>
-        <Button variant="secondary" aria-expanded={adding !== null} onClick={() => setAdding((a) => (a ? null : { url: "" }))} className="shrink-0">
-          <Plus aria-hidden size={16} weight="light" />
-          Add your own job
-        </Button>
+        {/* Search and Add share one row on phones too, so the header does not fill the first screen (T-016 #9). */}
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <form role="search" onSubmit={search} className="relative min-w-0 flex-1">
+            <label htmlFor="jobs-q" className="sr-only">
+              Search your matches, or paste a job link to add it
+            </label>
+            <MagnifyingGlass aria-hidden size={18} weight="light" className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-icon" />
+            <input
+              id="jobs-q"
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search jobs or paste a link"
+              autoComplete="off"
+              className={`h-11 w-full rounded-pill border border-rule bg-surface pr-4 pl-11 text-[15px] text-ink placeholder:text-faint ${ring} focus-visible:outline-offset-2`}
+            />
+          </form>
+          <Button variant="secondary" aria-expanded={adding !== null} onClick={() => setAdding((a) => (a ? null : { url: "" }))} className="shrink-0 max-sm:w-11 max-sm:px-0">
+            <Plus aria-hidden size={16} weight="light" />
+            {/* Icon only on phones, so the search placeholder is not cut off; the name stays for screen readers. */}
+            <span className="max-sm:sr-only">Add your own job</span>
+          </Button>
+        </div>
       </div>
       {isLink && !adding ? (
         <p className="-mt-2 text-sm text-body">
