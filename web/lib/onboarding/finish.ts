@@ -4,7 +4,7 @@ import type { FactKind, ImportDetail } from "@auto-career/shared";
 
 // Same word list as the parser's redaction guard (server/src/jobs/parse-resume.ts NOT_A_NAME): a first line with one of
 // these words is a headline or a section title, not a name.
-const NOT_A_NAME = /\b(?:resume|r[eé]sum[eé]|curriculum|vitae|cv|summary|profile|objective|contact|experience|education|skills|engineer|engineering|developer|manager|analyst|scientist|designer|consultant|intern|student|software|data|senior|junior|lead|product|marketing|director|architect|specialist|associate|full|stack|frontend|backend|machine|learning)\b/i;
+const NOT_A_NAME = /\b(?:resume|r[eé]sum[eé]|curriculum|vitae|cv|summary|profile|objective|contact|experience|education|skills|engineer|engineering|developer|manager|analyst|scientist|designer|consultant|intern|student|software|data|senior|junior|lead|product|marketing|director|architect|specialist|associate|full|stack|frontend|backend|machine|learning|executive|coordinator|assistant|writer|representative|nurse|teacher|recruiter|officer|administrator|technician|accountant|sales|operations|research|technical)\b/i;
 
 /** A person's name as far as a prefill can tell: has a letter, no digits or @, no headline word. */
 export const looksLikeName = (s: string) => {

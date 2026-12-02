@@ -52,7 +52,8 @@ function headerBlock(source: string): { text: string; names: string[] } {
         const words = seg.trim().split(/\s+/).length;
         if (k % 2 || !seg.trim() || NOT_A_NAME.test(seg)) return seg;
         if (n === at && (/[\d@/]/.test(seg) || words < 2 || words > 5)) return seg;
-        if (words >= 2 && words <= 5 && !/\d/.test(seg)) names.push(seg.trim());
+        // Only the first name-like segment is the name and goes text-wide; later ones ("San Francisco, CA") stay header-only.
+        if (!names.length && words >= 2 && words <= 5 && !/\d/.test(seg)) names.push(seg.trim());
         return "[candidate]";
       })
       .join("");

@@ -114,6 +114,8 @@ export function classifyError(err: unknown): LlmErrorCode {
   if (type === "timeout_error") return "timeout";
   if (type === "invalid_request_error" || status === 400) {
     if (SPEND_LIMIT_PATTERNS.some((p) => p.test(message))) return "spend_limit";
+    // An empty prepaid balance is a 400 invalid_request_error too; it is billing, not a bad request (staging 2026-11-30).
+    if (/credit balance is too low/i.test(message)) return "billing";
     if (message.includes("413") || type === "request_too_large") return "request_too_large";
     return "invalid_request";
   }

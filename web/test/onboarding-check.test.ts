@@ -18,7 +18,7 @@ describe("prefillName", () => {
     expect(prefillName("", null)).toBe("");
   });
   it("leaves the field empty when the resume's first line reads like a headline", () => {
-    for (const headline of ["Software Engineer", "Senior Data Analyst", "Full Stack Developer", "CURRICULUM VITAE", "Resume", "Product Manager"])
+    for (const headline of ["Software Engineer", "Senior Data Analyst", "Full Stack Developer", "CURRICULUM VITAE", "Resume", "Product Manager", "Account Executive", "Registered Nurse", "Technical Writer"])
       expect(prefillName("", headline)).toBe("");
   });
   it("keeps real names that contain a job word inside a longer word", () => {

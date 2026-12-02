@@ -55,6 +55,11 @@ describe("header block (blank profile name)", () => {
     expect(out).not.toMatch(/Priya|Raman/);
     expect(input({ name: "" }, "Priya Raman | Software Engineer\npriya@example.com\nx")).toContain("Software Engineer");
   });
+  it("hides a header city only in the header, the name everywhere", () => {
+    const out = input({ name: "" }, "Priya Raman\nSan Francisco, CA\npriya@example.com\nBackend Engineer, Stripe, San Francisco, 2021. Priya Raman led it.");
+    expect(out).not.toMatch(/Priya|Raman/);
+    expect(out).toContain("Stripe, San Francisco, 2021");
+  });
   it("leaves the text alone with no contact line in the first 5 lines, or with a profile name", () => {
     const t = "A B\nC D\nE F\nG H\nI J\nK L\npriya@example.com";
     expect(redactionInput({ name: "" }, t).source).toBe(t);
