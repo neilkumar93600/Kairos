@@ -180,7 +180,7 @@ Two families, as live in `web/app/layout.tsx` and `web/app/globals.css` (doc cor
 - **Grid Alignment:** 12-column responsive fluid grid with max-width boundaries:
   - Landing / Marketing: `max-w-7xl` (1280 px) with generous `px-6 lg:px-12` guttering.
   - Dashboard & Workspaces (as live in `web/app/(dashboard)/layout.tsx` and `web/components/layout/sidebar.tsx`; doc corrected 2026-12-02, T-016.1, from "fixed 64 px icon rail"): from 1024 px a frosted glass sidebar, 260 px expanded or a 76 px icon rail when collapsed, inset 12 px from the viewport edge. Content pads 16 / 24 / 40 px horizontally and caps at 1600 px; from 1280 px the app rail sits beside every page except the queue and resume workspaces. Below 1024 px the sidebar is gone and a fixed bottom tab bar is the navigation.
-  - Cards and panels: one radius, 16 px (`--r-card`; CEO decision 2026-12-02). The live token is still 20 px until `globals.css` changes; §6's "16 or 24 px" for cards is superseded, 24 px is for media only.
+  - Cards and panels: one radius, 20 px (`--r-card`; owner, 2026-10-23). §6's "16 or 24 px" for cards is superseded; 24 px is for media only.
 - **Section Spacing Rhythm:**
   - Hero & Major Transitions: 96 px to 128 px vertical separation.
   - Component Clusters: 24 px to 32 px gap.
