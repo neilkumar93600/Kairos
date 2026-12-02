@@ -117,10 +117,10 @@ function EditorTab() {
             flat
             icon={ListChecks}
             title={<><EmptyEm>Add facts</EmptyEm> first</>}
-            body="Every line cites a fact you confirmed. Paste your resume on Profile and Kairos reads it into facts for you to check."
+            body="Every line cites a fact you confirmed. Upload your resume on Profile and Kairos reads it into facts for you to check."
             action={
-              <ButtonLink href="/profile" size="sm" variant="secondary" className={HIT}>
-                Add facts on Profile
+              <ButtonLink href="/profile#add-resume" size="sm" variant="secondary" className={HIT}>
+                Upload on Profile
               </ButtonLink>
             }
           />

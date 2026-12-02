@@ -37,7 +37,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/">) {
               tabIndex={-1}
               className="flex-1 px-4 pt-8 pb-[calc(var(--app-tabbar-h)+2rem)] outline-none sm:px-6 lg:px-10 [&_h1:focus]:outline-none"
             >
-              <div className="mx-auto w-full max-w-[1280px]">{children}</div>
+              <div className="mx-auto w-full max-w-[1600px]">{children}</div>
             </main>
           </div>
         </div>
