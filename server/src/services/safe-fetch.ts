@@ -27,14 +27,16 @@ export type SafeFetchCode =
   | "http_error"
   | "bad_payload"
   | "timeout"
-  | "connection";
+  | "connection"
+  /** Our own per-provider cap (services/ats/rate-cap.ts) had no slot within a minute: nothing was sent. */
+  | "rate_capped";
 
 /** The message is the code (and status): never the URL or a body, so it can be stored and logged as is. */
 export class SafeFetchError extends Error {
   constructor(
     readonly code: SafeFetchCode,
     readonly status?: number,
-    /** 429 and 403: the Retry-After header in ms, when the server sent one. */
+    /** 429 and 403: the Retry-After header in ms, when the server sent one. rate_capped: the wait it refused. */
     readonly retryAfterMs?: number,
   ) {
     super(status ? `${code} (${status})` : code);

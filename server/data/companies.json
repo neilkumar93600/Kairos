@@ -90,6 +90,11 @@
   "name": "Andreessen Horowitz"
  },
  {
+  "ats": "greenhouse",
+  "boardToken": "andurilindustries",
+  "name": "Anduril Industries"
+ },
+ {
   "ats": "ashby",
   "boardToken": "angi",
   "name": "Angi"
@@ -1176,6 +1181,11 @@
  },
  {
   "ats": "ashby",
+  "boardToken": "openai",
+  "name": "OpenAI"
+ },
+ {
+  "ats": "ashby",
   "boardToken": "openrouter",
   "name": "OpenRouter"
  },
@@ -1605,6 +1615,11 @@
   "name": "SonicWall"
  },
  {
+  "ats": "greenhouse",
+  "boardToken": "spacex",
+  "name": "SpaceX"
+ },
+ {
   "ats": "ashby",
   "boardToken": "speak",
   "name": "Speak"
@@ -1818,6 +1833,11 @@
   "ats": "ashby",
   "boardToken": "vanta",
   "name": "Vanta"
+ },
+ {
+  "ats": "lever",
+  "boardToken": "veeva",
+  "name": "Veeva Systems"
  },
  {
   "ats": "greenhouse",

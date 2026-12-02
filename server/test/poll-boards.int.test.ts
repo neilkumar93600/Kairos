@@ -332,6 +332,72 @@ describe.skipIf(!hasTestDb)("safe polling against Postgres", () => {
     });
   });
 
+  // T-007.6: the takedown blocklist, a large board read in parts, and our own per-provider rate cap.
+  describe("blocklist, large boards and the rate cap (T-007.6)", () => {
+    let flags: typeof import("../src/lib/flags");
+    beforeAll(async () => {
+      flags = await import("../src/lib/flags");
+    });
+    beforeEach(() => flags.resetFlagCache());
+
+    it("takes a blocklisted board down without fetching it: open jobs close, the company stops as the owner's", async () => {
+      const c = await company({ boardToken: `Acme-${randomUUID().slice(0, 8)}` });
+      await seedJobs(c.id, [1, 2]);
+      await flags.setFlag(`block_board:greenhouse:${c.boardToken.toUpperCase()}`, true, "system:test");
+      const fetchBoard = board(listing([posting(1), posting(2)]));
+      expect(await poll.pollCompany(c.id)).toEqual({ outcome: "blocked", added: 0, closed: 2 });
+      expect(fetchBoard).not.toHaveBeenCalled();
+      expect(await openIds(c.id)).toEqual([]);
+      expect(await read(c.id)).toMatchObject({ active: false, inactiveReason: "owner", lastPollError: "blocked" });
+      expect(await poll.claimDueCompanies(db, 10)).toEqual([]);
+    });
+
+    it("takes down a board whose employer domain is blocked, and leaves other boards alone", async () => {
+      const c = await company({ domains: ["jobs.acme.example"] });
+      const other = await company({ domains: ["other.example"] });
+      await flags.setFlag("block_domain:acme.example", true, "system:test");
+      board(listing([posting(1)]));
+      expect((await poll.pollCompany(c.id)).outcome).toBe("blocked");
+      expect((await poll.pollCompany(other.id)).outcome).toBe("listing");
+    });
+
+    it("writes only the postings a large board read, closes only what it no longer lists, and comes back soon when partial", async () => {
+      const c = await company();
+      await seedJobs(c.id, [1, 2, 3]);
+      let known: ReadonlyMap<string, string | null> | undefined;
+      vi.spyOn(ats.atsAdapters.greenhouse, "fetchBoard").mockImplementation(async (_t, req) => {
+        known = await req?.known?.();
+        return { kind: "listing", postings: [posting(4)], listedIds: ["1", "2", "4"], partial: true, etag: null };
+      });
+      const before = Date.now();
+      expect(await poll.pollCompany(c.id)).toEqual({ outcome: "listing", added: 1, closed: 1 });
+      expect([...known!.keys()].sort()).toEqual(["1", "2", "3"]);
+      expect(await openIds(c.id)).toEqual(["1", "2", "4"]);
+      const row = await read(c.id);
+      expect(row.etag).toBeNull();
+      expect(row.nextPollAt.getTime()).toBeGreaterThanOrEqual(before + 2 * 60_000);
+      expect(row.nextPollAt.getTime()).toBeLessThanOrEqual(Date.now() + 3 * 60_000);
+    });
+
+    it("a close-only poll of an imported board passes no known loader, so a large board reads no posting for it", async () => {
+      const c = await imported();
+      await seedJobs(c.id, [1], "manual_url");
+      const fetchBoard = board(listing([posting(1)]));
+      await poll.pollCompany(c.id);
+      expect(fetchBoard.mock.lastCall?.[1]?.known).toBeUndefined();
+    });
+
+    it("a full rate cap defers the poll: no error counted, back after the wait", async () => {
+      const c = await company({ consecutiveErrors: 0 });
+      board(new safeFetch.SafeFetchError("rate_capped", undefined, 90_000));
+      expect((await poll.pollCompany(c.id)).outcome).toBe("deferred");
+      const row = await read(c.id);
+      expect(row).toMatchObject({ consecutiveErrors: 0, lastPollError: null });
+      expect(row.nextPollAt.getTime()).toBeGreaterThan(Date.now() + 80_000);
+      expect(hits).toEqual([]);
+    });
+  });
+
   it("closes a job and expires its open matches, never a user's decision", async () => {
     const userId = await seedUser(db, { credits: 1 });
     const c = await company();

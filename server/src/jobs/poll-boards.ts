@@ -2,6 +2,7 @@ import type { Job } from "bullmq";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type Db } from "../db/client";
 import { companies, jobs, matches } from "../db/schema";
+import { boardBlocked, getFlags } from "../lib/flags";
 import { logger } from "../lib/logger";
 import { redis } from "../lib/redis";
 import { signal } from "../lib/sentry";
@@ -239,7 +240,7 @@ export function pollErrorCode(err: unknown): string {
 }
 
 type Company = typeof companies.$inferSelect;
-export type PollOutcome = "skipped" | "deferred" | "throttled" | "failed" | "not_modified" | "not_found" | "suspect" | "listing";
+export type PollOutcome = "skipped" | "blocked" | "deferred" | "throttled" | "failed" | "not_modified" | "not_found" | "suspect" | "listing";
 export interface PollResult {
   outcome: PollOutcome;
   added: number;
@@ -327,9 +328,38 @@ async function goneFromBoard(c: Company, pasted: { id: string; externalId: strin
   return gone;
 }
 
-async function applyListing(c: Company, postings: NormalizedJob[], etag: string | null): Promise<PollResult> {
+/**
+ * A board on the takedown blocklist (lib/flags.ts boardBlocked): nothing is fetched, its open jobs close (their open
+ * matches expire, so the cloud applier refuses them as closed_in_catalog) and the company stops as the owner's, which
+ * only POST /api/admin/companies/:id/activate undoes. A re-seed or a pasted link leaves it stopped.
+ */
+async function takeDown(c: Company): Promise<PollResult> {
+  const closed = await db().transaction(async (tx) => {
+    const open = await tx.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.companyId, c.id), isNull(jobs.closedAt)));
+    const n = await closeJobs(tx, open.map((j) => j.id), "poll");
+    await updateCompany(tx, c.id, { active: false, inactiveReason: "owner", lastPolledAt: new Date(), lastPollError: "blocked" });
+    return n;
+  });
+  logger.warn({ companyId: c.id, ats: c.ats, closed }, "blocked board taken down");
+  return result("blocked", 0, closed);
+}
+
+/** The open postings stored for a board, external id to the Greenhouse updated_at they were stored at (BoardRequest.known). */
+async function knownVersions(companyId: string): Promise<Map<string, string | null>> {
+  const rows = await db()
+    .select({ id: jobs.externalId, version: sql<string | null>`${jobs.raw}->>'updated_at'` })
+    .from(jobs)
+    .where(and(eq(jobs.companyId, companyId), isNull(jobs.closedAt)));
+  return new Map(rows.map((r) => [r.id, r.version]));
+}
+
+/** A large board left changed postings unread (BoardResult.partial): the next poll comes in 2 to 3 minutes. */
+const FILL_REPOLL_MS = 2 * MINUTE;
+
+async function applyListing(c: Company, board: Extract<BoardResult, { kind: "listing" }>): Promise<PollResult> {
+  const { postings, etag } = board;
   const closeOnly = !c.active;
-  const listed = new Set(postings.map((p) => p.externalId));
+  const listed = new Set(board.listedIds ?? postings.map((p) => p.externalId));
   const openBefore = await db()
     .select({ id: jobs.id, externalId: jobs.externalId, source: jobs.source })
     .from(jobs)
@@ -362,7 +392,7 @@ async function applyListing(c: Company, postings: NormalizedJob[], etag: string 
             lastSuccessAt: now,
             emptyStreak: 0,
             lastPollError: null,
-            nextPollAt: at(nextPollDelayMs({ kind: "ok", priority: c.priority, firstPoll: c.lastPolledAt === null })),
+            nextPollAt: at(board.partial ? FILL_REPOLL_MS * (1 + Math.random() / 2) : nextPollDelayMs({ kind: "ok", priority: c.priority, firstPoll: c.lastPolledAt === null })),
           }
         : { emptyStreak: c.emptyStreak + 1, lastPollError: "suspect_listing", nextPollAt: at(nextPollDelayMs({ kind: "suspect" })) }),
     });
@@ -382,6 +412,7 @@ async function applyListing(c: Company, postings: NormalizedJob[], etag: string 
 export async function pollCompany(companyId: string): Promise<PollResult> {
   const [c] = await db().select().from(companies).where(eq(companies.id, companyId));
   if (!c || (!c.active && c.inactiveReason !== "import_pending")) return result("skipped");
+  if (boardBlocked(await getFlags(), c.ats, c.boardToken, c.domains)) return takeDown(c);
 
   const until = (await hostBackoff().until([c.apiHost!])).get(c.apiHost!);
   if (until) {
@@ -392,9 +423,15 @@ export async function pollCompany(companyId: string): Promise<PollResult> {
   let board: BoardResult;
   try {
     const etag = Math.random() < 1 / FULL_REFRESH_ONE_IN ? null : c.etag;
-    board = await atsAdapters[c.ats].fetchBoard(c.boardToken, { region: c.apiRegion, etag });
+    // A close-only poll needs ids, never descriptions: a large board reads none for it.
+    board = await atsAdapters[c.ats].fetchBoard(c.boardToken, { region: c.apiRegion, etag, known: c.active ? () => knownVersions(c.id) : undefined });
   } catch (err) {
     if (err instanceof BoardNotFoundError) return notFound(c);
+    // Our own per-provider cap is a minute deep: nothing was sent, so this is no fault of the board. Come back after it.
+    if (err instanceof SafeFetchError && err.code === "rate_capped") {
+      await rest(c, Date.now() + (err.retryAfterMs ?? MINUTE));
+      return result("deferred");
+    }
     if (err instanceof SafeFetchError && (err.code === "throttled" || err.code === "forbidden")) return throttled(c, err);
     return failed(c, err);
   }
@@ -411,7 +448,7 @@ export async function pollCompany(companyId: string): Promise<PollResult> {
     });
     return result("not_modified");
   }
-  return applyListing(c, board.postings, board.etag);
+  return applyListing(c, board);
 }
 
 export async function processPollBoards(job: Job<JobData["poll-boards"]>) {

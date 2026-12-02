@@ -2,7 +2,7 @@ import { getTableName } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/client";
 import { readFileSync } from "node:fs";
-import { CACHE_MS, gatewayFlags, getFlags, resetFlagCache, resolveFlags, schemaFor, setFlag, verifierModeOf } from "../src/lib/flags";
+import { boardBlocked, CACHE_MS, gatewayFlags, getFlags, resetFlagCache, resolveFlags, schemaFor, setFlag, verifierModeOf } from "../src/lib/flags";
 import { namesUnloadedVersion } from "../src/routes/admin";
 
 /** WP-27: ops_flags with a 10 s cache; the env values of WP-04 and WP-06 stay as fallback and pause-only override. */
@@ -253,5 +253,39 @@ describe("getFlags cache", () => {
     vi.advanceTimersByTime(CACHE_MS + 1);
     // The last answer stands, marked not loaded so approvals and claims refuse on it.
     expect(await getFlags(db)).toMatchObject({ approvalsFrozen: true, loaded: false });
+  });
+});
+
+// T-007.6 / T-007.PT: the takedown blocklist as operator flags.
+describe("board blocklist flags", () => {
+  const CK_0033 = new RegExp(readFileSync(new URL("../drizzle/0033_board_blocklist.sql", import.meta.url), "utf8").match(/CHECK \(key ~ '([^']+)'\)/)![1]!);
+
+  it("schemaFor takes block_board:<ats>:<token> and block_domain:<domain> as booleans, as migration 0033 allows", () => {
+    for (const key of ["block_board:greenhouse:spacex", "block_board:lever:Veeva.Systems_1", "block_domain:example.com", "block_domain:jobs.example.co.uk"]) {
+      expect(schemaFor(key)?.safeParse(true).success, key).toBe(true);
+      expect(schemaFor(key)?.safeParse("yes").success, key).toBe(false);
+      expect(key).toMatch(CK_0033);
+    }
+    for (const key of ["block_board:workday:acme", "block_board:greenhouse:", "block_board:greenhouse:../x", "block_domain:Example.com", "block_domain:-x.com", "block_board:greenhouse/acme"]) {
+      expect(schemaFor(key), key).toBeUndefined();
+      expect(key).not.toMatch(CK_0033);
+    }
+    // 0033 keeps every key 0032 allowed.
+    expect("verifier_mode:patch").toMatch(CK_0033);
+    expect("offer_pause_stripe").toMatch(CK_0033);
+  });
+
+  it("blocks a board by token without case, and an employer domain with its subdomains; false or junk rows block nothing", () => {
+    const f = resolveFlags(
+      rows({ "block_board:greenhouse:SpaceX": true, "block_board:lever:veeva": false, "block_domain:acme.com": true, "block_domain:junk.com": "yes" }),
+      none,
+      off,
+    );
+    expect(boardBlocked(f, "greenhouse", "spacex")).toBe(true);
+    expect(boardBlocked(f, "ashby", "spacex")).toBe(false);
+    expect(boardBlocked(f, "lever", "veeva")).toBe(false);
+    expect(boardBlocked(f, "ashby", "other", ["acme.com"])).toBe(true);
+    expect(boardBlocked(f, "ashby", "other", ["careers.acme.com"])).toBe(true);
+    expect(boardBlocked(f, "ashby", "other", ["notacme.com", "junk.com"])).toBe(false);
   });
 });

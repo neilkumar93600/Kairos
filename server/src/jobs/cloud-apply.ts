@@ -7,10 +7,11 @@ import { submissionReportSchema, type ApplicationAnswer, type ResumeLine, type S
 import { detectAdapter } from "../../../extension/src/ats";
 import { db } from "../db/client";
 import { applierEnv } from "../lib/env";
-import { getFlags } from "../lib/flags";
+import { boardBlocked, getFlags } from "../lib/flags";
 import { logger } from "../lib/logger";
 import { count, slo } from "../lib/metrics";
 import { signal } from "../lib/sentry";
+import { parseJobUrl } from "../services/job-url";
 import { boundedEvidence, cloudAllowed, type FailureCode } from "../services/submissions";
 import { admitOrPark, type ApplyGate } from "./apply-gate";
 import { applierPool } from "./browser-pool";
@@ -423,6 +424,12 @@ export async function processCloudApply(job: Job<JobData["cloud-apply"]>, opts: 
   }
 }
 
+/** Whether the apply URL's board is on the takedown blocklist. A URL that does not parse never reaches the browser anyway. */
+async function blockedBoard(applyUrl: string): Promise<boolean> {
+  const link = parseJobUrl(applyUrl);
+  return link !== null && boardBlocked(await getFlags(), link.ats, link.boardToken);
+}
+
 interface AppliedJob extends Record<string, unknown> {
   status: "approved" | "submitting";
   attempt_no: number;
@@ -507,6 +514,8 @@ async function claimAndApply(applicationId: string, row: AppliedJob, getPdf: typ
     // Prechecks at claim (applications-v02): the plan may have lapsed, or the posting closed, since approval.
     if (!(await cloudAllowed(db(), row.user_id))) outcome = fail("plan_lapsed", "plan_lapsed");
     else if (row.closed_at) outcome = fail("posting_closed", "closed_in_catalog");
+    // The takedown blocklist (lib/flags.ts) stops a run at once; the next poll also closes the board's jobs.
+    else if (await blockedBoard(row.apply_url)) outcome = fail("posting_closed", "board_blocked");
     else if (!payload) outcome = fail("applier_error", "attempt_closed");
     else {
       const { pdf: resumePdf, failure: renderFailure } = await resumePdfFor(attemptId, worker, applicationId, row.attempt_no, getPdf);

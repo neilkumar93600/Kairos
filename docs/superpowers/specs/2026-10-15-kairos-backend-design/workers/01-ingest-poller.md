@@ -478,6 +478,9 @@ Base is 2,000 companies and growth is 10,000 companies; both have 10,000 registe
 | Ashby floor | no poll of one Ashby board more often than every 60 s | Edge cache of 60 s **[V]** |
 | Host back-off | 15, 30, 60, 120 minutes with escalation, `Retry-After` honored up to 60 minutes | Section 3.4 |
 | Self-heal sampling | 1 poll in 96 ignores the ETag | At 552,000 polls, about 5,750 extra listings a day |
+| Per-provider rate cap (T-007.6, built) | at most 1 request per 1.1 s to each of Greenhouse, Lever, Ashby, across every worker and replica: a slot reserved in Redis on Redis's clock (`services/ats/rate-cap.ts`); a caller that would wait over 60 s is refused (`rate_capped`) and the poll is deferred, not failed | Platform-terms condition (T-007.PT): no ATS publishes a GET limit, so we hold ourselves to one a second. Caps a provider at ~78,500 requests a day whatever the schedule, so it also caps the catalog: past about 800 Greenhouse boards at the 2-request worst case (96 a day each at the 30-minute cadence) the cap, not the schedule, sets freshness |
+| Large boards (T-007.6, built) | Greenhouse reads its listing without descriptions first (conditional; one request when unchanged), the whole board only up to 1,500 postings, a larger board posting by posting for new or changed ones (150 a poll, re-poll in 2 to 3 min); Lever reads pages of 100; Ashby's cap is 24 MiB | Measured 2026-12: SpaceX 37 MB, Veeva 12 MB, OpenAI 15 MB failed every poll under the old caps |
+| Takedown blocklist (T-007.6, built) | `ops_flags` keys `block_board:<ats>:<token>` and `block_domain:<domain>` (migration 0033), set through `PUT /api/admin/flags/:key`; the poller takes a blocked board down (closes its jobs, company inactive as `owner`), the seed skips it, a pasted link reads as not found, the cloud applier refuses at claim | Platform-terms conditions 3 and 4 (T-007.PT) |
 
 ### 4.3 Utilization at growth
 

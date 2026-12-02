@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ashby, normalizeAshby } from "../src/services/ats/ashby";
-import { greenhouse, normalizeGreenhouse } from "../src/services/ats/greenhouse";
+import { FILL_MAX, FULL_READ_MAX, greenhouse, normalizeGreenhouse } from "../src/services/ats/greenhouse";
 import { lever, normalizeLever } from "../src/services/ats/lever";
 import { BoardNotFoundError, type Fetcher } from "../src/services/ats/types";
 import { normalizePosting } from "../src/services/normalize-posting";
-import { MiB, type SafeFetchOptions } from "../src/services/safe-fetch";
+import { MiB, SafeFetchError, type SafeFetchOptions } from "../src/services/safe-fetch";
 
 const LEVER_ID = "0f6c1a3e-2b4d-4c5e-8f9a-1b2c3d4e5f60";
 const ASHBY_ID = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
@@ -96,7 +96,7 @@ describe("ATS normalizers", () => {
       expect(s.opts.maxBytes).toBeLessThanOrEqual(24 * MiB);
       expect(s.opts.timeoutMs).toBeGreaterThan(0);
     }
-    expect(seen[4]!.opts.maxBytes).toBe(24 * MiB); // a content=true Greenhouse board
+    expect(seen[4]!.opts.maxBytes).toBe(8 * MiB); // a Greenhouse poll reads the listing without descriptions first
   });
 
   it("raises BoardNotFoundError on a 404 board, and answers not_modified on a 304 with the stored ETag sent", async () => {
@@ -121,5 +121,117 @@ describe("ATS normalizers", () => {
     const fetcher: Fetcher = async () => ({ status: 200, body: fixture("lever"), etag: null });
     const r = await lever.fetchBoard("acme", { fetcher, region: "eu" });
     expect(r.kind === "listing" && r.postings[0]!.applyUrl).toBe(`https://jobs.eu.lever.co/acme/${LEVER_ID}/apply`);
+  });
+});
+
+// T-007.6: boards over the byte caps poll instead of failing every time (measured 2026-12: SpaceX 37 MB, Veeva 12 MB).
+describe("large boards", () => {
+  const ghJob = (id: number, updated = "2026-12-01T00:00:00Z") => ({ id, title: `Engineer ${id}`, absolute_url: `https://x.example/${id}`, updated_at: updated, content: `Build ${id}.` });
+  const leverRow = (n: number) => ({ id: `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`, text: `Engineer ${n}`, hostedUrl: "https://jobs.lever.co/acme/x", categories: { location: "Remote" } });
+
+  it("reads Lever in pages of 100, conditional on the first page only, and keeps an ETag only for a one-page board", async () => {
+    const seen: { url: URL; etag: string | null | undefined }[] = [];
+    const board = (total: number): Fetcher => async (url, opts) => {
+      const u = new URL(url);
+      seen.push({ url: u, etag: opts.etag });
+      const skip = Number(u.searchParams.get("skip"));
+      return { status: 200, body: Array.from({ length: Math.max(0, Math.min(100, total - skip)) }, (_, i) => leverRow(skip + i)), etag: `W/"${skip}"` };
+    };
+    const r = await lever.fetchBoard("acme", { etag: 'W/"old"', fetcher: board(230) });
+    expect(r.kind === "listing" && r.postings.length).toBe(230);
+    expect(r.kind === "listing" && r.etag).toBeNull();
+    expect(seen.map((s) => [s.url.searchParams.get("skip"), s.url.searchParams.get("limit"), s.etag])).toEqual([["0", "100", 'W/"old"'], ["100", "100", null], ["200", "100", null]]);
+
+    seen.length = 0;
+    const one = await lever.fetchBoard("acme", { fetcher: board(40) });
+    expect(seen).toHaveLength(1);
+    expect(one.kind === "listing" && one.etag).toBe('W/"0"');
+    // Exactly 100: one more page, empty, ends it.
+    expect((await lever.fetchBoard("acme", { fetcher: board(100) })).kind).toBe("listing");
+  });
+
+  it("stops a Lever board past 50 pages as too large", async () => {
+    const endless: Fetcher = async () => ({ status: 200, body: Array.from({ length: 100 }, (_, i) => leverRow(i)), etag: null });
+    await expect(lever.fetchBoard("acme", { fetcher: endless })).rejects.toMatchObject({ code: "response_too_large" });
+  });
+
+  it("caps an Ashby board at 24 MiB with a 30 s timeout", async () => {
+    let opts: SafeFetchOptions | undefined;
+    await ashby.fetchBoard("acme", { fetcher: async (_u, o) => ((opts = o), { status: 304 }) });
+    expect(opts).toMatchObject({ maxBytes: 24 * MiB, timeoutMs: 30_000 });
+  });
+
+  /**
+   * A Greenhouse board: the listing without descriptions (304 when the ETag is W/"same"), the whole board with them
+   * (or too large), and one posting at a time (rate_capped on failOn).
+   */
+  const ghBoard = (jobs: { id: number; updated_at: string }[], urls: string[], o: { fullTooLarge?: boolean; failOn?: number } = {}): Fetcher => async (url, opts) => {
+    urls.push(`${new URL(url).pathname}${new URL(url).search}${opts.etag ? ` etag=${opts.etag}` : ""}`);
+    const u = new URL(url);
+    if (u.pathname.endsWith("/jobs") && u.searchParams.get("content") === "true") {
+      if (o.fullTooLarge) throw new SafeFetchError("response_too_large");
+      return { status: 200, body: { jobs: jobs.map((j) => ghJob(j.id, j.updated_at)) }, etag: 'W/"full"' };
+    }
+    if (u.pathname.endsWith("/jobs")) return opts.etag === 'W/"same"' ? { status: 304 } : { status: 200, body: { jobs }, etag: 'W/"light"' };
+    const id = Number(u.pathname.split("/").pop());
+    if (id === o.failOn) throw new SafeFetchError("rate_capped", undefined, 90_000);
+    return { status: 200, body: ghJob(id, jobs.find((j) => j.id === id)!.updated_at), etag: null };
+  };
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, updated_at: "x" }));
+
+  it("Greenhouse: an unchanged board costs one conditional request on the listing without descriptions", async () => {
+    const urls: string[] = [];
+    expect(await greenhouse.fetchBoard("acme", { etag: 'W/"same"', fetcher: ghBoard(many(3), urls) })).toEqual({ kind: "not_modified" });
+    expect(urls).toEqual(['/v1/boards/acme/jobs etag=W/"same"']);
+  });
+
+  it("Greenhouse: a changed board of up to FULL_READ_MAX postings is read whole, keeping the listing's ETag", async () => {
+    const urls: string[] = [];
+    const r = await greenhouse.fetchBoard("acme", { etag: 'W/"old"', fetcher: ghBoard(many(3), urls) });
+    expect(r).toMatchObject({ kind: "listing", etag: 'W/"light"' });
+    expect(r.kind === "listing" && r.postings.map((p) => p.descriptionText)).toEqual(["Build 1.", "Build 2.", "Build 3."]);
+    expect(r.kind === "listing" && r.listedIds).toBeUndefined();
+    expect(urls).toEqual(['/v1/boards/acme/jobs etag=W/"old"', "/v1/boards/acme/jobs?content=true"]);
+  });
+
+  it("Greenhouse: a board over FULL_READ_MAX never starts the whole read; only new and changed postings are read", async () => {
+    const urls: string[] = [];
+    const listed = many(FULL_READ_MAX + 1);
+    const known = async () => new Map(listed.filter((j) => j.id !== 3).map((j) => [String(j.id), j.id === 2 ? "older" : "x"]));
+    const r = await greenhouse.fetchBoard("acme", { fetcher: ghBoard(listed, urls), known });
+    expect(r).toMatchObject({ kind: "listing", partial: false, etag: 'W/"light"' });
+    expect(r.kind === "listing" && r.listedIds).toHaveLength(FULL_READ_MAX + 1);
+    expect(r.kind === "listing" && r.postings.map((p) => [p.externalId, p.descriptionText])).toEqual([["2", "Build 2."], ["3", "Build 3."]]);
+    expect(urls).toEqual(["/v1/boards/acme/jobs", "/v1/boards/acme/jobs/2?content=true", "/v1/boards/acme/jobs/3?content=true"]);
+  });
+
+  it("Greenhouse: a mid-sized board whose descriptions pass 24 MiB is read the large board's way", async () => {
+    const urls: string[] = [];
+    const r = await greenhouse.fetchBoard("acme", { fetcher: ghBoard(many(2), urls, { fullTooLarge: true }), known: async () => new Map() });
+    expect(r).toMatchObject({ kind: "listing", listedIds: ["1", "2"], partial: false });
+    expect(r.kind === "listing" && r.postings).toHaveLength(2);
+    expect(urls).toHaveLength(4);
+  });
+
+  it("Greenhouse: reads at most FILL_MAX postings a poll, keeps no ETag when it stops short, and stops at a full rate cap", async () => {
+    const capped = await greenhouse.fetchBoard("acme", { fetcher: ghBoard(many(FULL_READ_MAX + 1), []), known: async () => new Map() });
+    expect(capped).toMatchObject({ partial: true, etag: null });
+    expect(capped.kind === "listing" && capped.postings).toHaveLength(FILL_MAX);
+
+    const stopped = await greenhouse.fetchBoard("acme", { fetcher: ghBoard(many(5), [], { fullTooLarge: true, failOn: 3 }), known: async () => new Map() });
+    expect(stopped).toMatchObject({ partial: true, etag: null });
+    expect(stopped.kind === "listing" && stopped.postings.map((p) => p.externalId)).toEqual(["1", "2"]);
+  });
+
+  it("Greenhouse: a close-only poll (no known) of a large board reads no posting, and a 429 mid-fill fails the poll", async () => {
+    const urls: string[] = [];
+    const r = await greenhouse.fetchBoard("acme", { fetcher: ghBoard(many(FULL_READ_MAX + 1), urls) });
+    expect(r).toMatchObject({ postings: [], partial: false });
+    expect(urls).toEqual(["/v1/boards/acme/jobs"]);
+    const throttled: Fetcher = async (url) => {
+      if (new URL(url).pathname.endsWith("/jobs")) return { status: 200, body: { jobs: many(FULL_READ_MAX + 1) }, etag: null };
+      throw new SafeFetchError("throttled", 429);
+    };
+    await expect(greenhouse.fetchBoard("acme", { fetcher: throttled, known: async () => new Map() })).rejects.toMatchObject({ code: "throttled" });
   });
 });
