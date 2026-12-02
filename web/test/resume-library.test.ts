@@ -82,6 +82,7 @@ describe("library helpers", () => {
     expect(subtitle(summary())).toBe("Backend Engineer");
     expect(subtitle(summary({ targetRoles: [] }))).toBe("No target role yet");
     expect(subtitle(summary({ kind: "tailored", jobTitle: "Data Engineer", company: "Company 7" }))).toBe("Data Engineer at Company 7");
+    expect(subtitle(summary({ kind: "tailored", name: "Data Engineer at Company 7", jobTitle: "Data Engineer", company: "Company 7", baseName: "Backend" }))).toBe("From Backend");
   });
 
   it("says when it was last edited in words", () => {

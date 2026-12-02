@@ -186,7 +186,7 @@ function StartCard({ icon, title, body, cta, onClick }: { icon: ReactNode; title
 function Thumb({ id }: { id: string }) {
   const q = useResumeDetail(id);
   return (
-    <div aria-hidden inert className="relative aspect-[8.5/11] w-[104px] shrink-0 overflow-hidden rounded-[6px] bg-surface shadow-edge sm:w-[132px]">
+    <div aria-hidden inert className="relative aspect-[8.5/11] w-[88px] shrink-0 overflow-hidden rounded-[6px] bg-surface shadow-edge sm:w-[132px]">
       {q.data ? (
         <div className="origin-top-left" style={{ width: 816, padding: "0.6in", transform: `scale(var(--thumb-scale))` }}>
           <ResumeDocument doc={q.data} />
@@ -237,7 +237,7 @@ function ResumeCard({
   };
 
   return (
-    <li aria-labelledby={titleId} className="flex gap-4 rounded-card bg-surface p-4 shadow-edge sm:gap-5 sm:p-5 [--thumb-scale:calc(104/816)] sm:[--thumb-scale:calc(132/816)]">
+    <li aria-labelledby={titleId} className="flex gap-4 rounded-card bg-surface p-4 shadow-edge sm:gap-5 sm:p-5 [--thumb-scale:calc(88/816)] sm:[--thumb-scale:calc(132/816)]">
       <div className="flex shrink-0 flex-col gap-2">
         <Thumb id={r.id} />
         <p className="text-xs text-faint">{editedAgo(r.updatedAt)}</p>
@@ -252,8 +252,7 @@ function ResumeCard({
             {r.isDefault ? <span className="text-ink">Default</span> : null}
             {r.readOnly ? <span className="text-ink">Sent</span> : null}
             {r.matchScore !== null ? <span className="tabular-nums">Job match {r.matchScore}</span> : null}
-            {r.checkScore !== null ? <span className="tabular-nums">Check {r.checkScore}</span> : null}
-            {r.kind === "tailored" && r.baseName ? <span>From {r.baseName}</span> : null}
+            {r.checkScore !== null ? <span className="tabular-nums">Score {r.checkScore}</span> : null}
           </p>
         </div>
         <ul aria-label={`Actions for ${r.name}`} className="-ml-3 flex flex-col border-t border-line pt-2">
@@ -338,7 +337,7 @@ function CardSkeletons() {
       </span>
       {[0, 1].map((i) => (
         <div key={i} className="flex gap-5 rounded-card bg-surface p-5 shadow-edge">
-          <Skeleton className="aspect-[8.5/11] w-[104px] rounded-[6px] sm:w-[132px]" />
+          <Skeleton className="aspect-[8.5/11] w-[88px] rounded-[6px] sm:w-[132px]" />
           <div className="flex flex-1 flex-col gap-3">
             <Skeleton className="h-5 w-2/3" />
             <Skeleton className="h-4 w-1/2" />

@@ -48,7 +48,11 @@ export const copyName = (name: string) => `Copy of ${name}`.slice(0, 80).trimEnd
 
 /** The second line of a card: the role a base targets, or the job a copy was tailored for. */
 export function subtitle(r: ResumeSummary) {
-  if (r.kind === "tailored") return r.jobTitle ? `${r.jobTitle}${r.company ? ` at ${r.company}` : ""}` : "Job no longer listed";
+  if (r.kind === "tailored") {
+    const job = r.jobTitle ? `${r.jobTitle}${r.company ? ` at ${r.company}` : ""}` : "Job no longer listed";
+    // A copy is named after its job by default; then the line says where it started instead of repeating the name.
+    return job === r.name ? (r.baseName ? `From ${r.baseName}` : "Its base resume was deleted") : job;
+  }
   return r.targetRoles.length ? r.targetRoles.join(", ") : "No target role yet";
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { CaretLineLeft, CaretLineRight, Check, ListChecks, Target } from "@phosphor-icons/react";
+import { CaretLineLeft, CaretLineRight, Check, ListChecks, SquaresFour, Target } from "@phosphor-icons/react";
 import type { JobFit } from "@auto-career/shared";
 import type { Fact } from "@/hooks/use-profile";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -11,7 +11,8 @@ import { EmptyEm, EmptyState } from "../shared/empty-state";
 import { Textarea } from "../shared/field";
 import { StatusWord, type StatusTone } from "../shared/status";
 import { ConfirmFacts, FactChips, HIT, IconButton, InlineError, NewFactNote, Rail, tabList, tabTrigger } from "./bits";
-import { addLine, unconfirmedIds, visibleLines, type FactMap } from "./model";
+import { ResumeDocument } from "./document";
+import { ACCENTS, DEFAULT_TEMPLATE, TEMPLATES, addKeyword, keywordPlan, unconfirmedIds, visibleLines, type FactMap } from "./model";
 import { useWs } from "./workspace";
 
 const NO_FACTS: FactMap = new Map();
@@ -30,8 +31,9 @@ export function RightPanel() {
       <Rail
         label="Check and job match panel"
         items={[
-          { label: "Open the check panel", icon: <CaretLineLeft size={20} weight="light" />, onClick: () => ws.setSide("right", true) },
-          { label: ws.check.score === null ? "Resume check, no score yet" : `Resume check, ${ws.check.score} of 100`, icon: <ListChecks size={20} weight="light" />, note: ws.check.score ?? "…", onClick: () => show("check") },
+          { label: "Open the side panel", icon: <CaretLineLeft size={20} weight="light" />, onClick: () => ws.setSide("right", true) },
+          { label: "Templates", icon: <SquaresFour size={20} weight="light" />, onClick: () => show("templates") },
+          { label: ws.check.score === null ? "Score, none yet" : `Score, ${ws.check.score} of 100`, icon: <ListChecks size={20} weight="light" />, note: ws.check.score ?? "…", onClick: () => show("check") },
           { label: matchScore === undefined ? "Job match" : `Job match, ${matchScore} of 100`, icon: <Target size={20} weight="light" />, note: matchScore, onClick: () => show("match") },
         ]}
       />
@@ -39,22 +41,28 @@ export function RightPanel() {
   return (
     <section aria-labelledby="right-title" className="flex min-h-0 flex-1 flex-col glass-panel rounded-card">
       <h2 id="right-title" className="sr-only">
-        Check and job match
+        Templates, score and job match
       </h2>
       <Tabs value={ws.rightTab} onValueChange={(v) => ws.setRightTab(v as typeof ws.rightTab)} className="flex min-h-0 flex-1 flex-col gap-0">
         <div className="flex items-center gap-1 border-b border-line p-3">
-          <IconButton label="Fold the check panel" className="max-xl:hidden" onClick={() => ws.setSide("right", false)}>
+          <IconButton label="Fold the side panel" className="max-xl:hidden" onClick={() => ws.setSide("right", false)}>
             <CaretLineRight size={20} weight="light" />
           </IconButton>
           <TabsList className={tabList}>
+            <TabsTrigger value="templates" className={tabTrigger}>
+              Templates
+            </TabsTrigger>
             <TabsTrigger value="check" className={tabTrigger}>
-              Check
+              Score
             </TabsTrigger>
             <TabsTrigger value="match" className={tabTrigger}>
               Job match
             </TabsTrigger>
           </TabsList>
         </div>
+        <TabsContent value="templates" className="relative min-h-0 flex-1 overflow-y-auto p-4">
+          <TemplatesTab />
+        </TabsContent>
         <TabsContent value="check" className="relative min-h-0 flex-1 overflow-y-auto p-4">
           <CheckTab />
         </TabsContent>
@@ -66,11 +74,98 @@ export function RightPanel() {
   );
 }
 
-/** Resume check (truth rule 5): plain checks computed here from the document, each named with what it flags. */
+/**
+ * Templates (shared TEMPLATE_IDS): each a one-column page of real text, so all read the same to a tracking system. The
+ * applier sends the Classic layout whatever is picked here (PRD 7.1); the pick shapes the PDF you download.
+ */
+function TemplatesTab() {
+  const { doc, commit } = useWs();
+  const current = doc.templateId ?? DEFAULT_TEMPLATE;
+  const accent = doc.accent ?? null;
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="text-sm text-body">Every template is one column of plain text. Applications Kairos sends use Classic; your pick here changes the PDF you download.</p>
+      <fieldset>
+        <legend className="pb-3 text-[15px] font-medium text-ink">Template</legend>
+        <div className="grid grid-cols-2 gap-3">
+          {TEMPLATES.map((t) => (
+            <label key={t.id} className="group flex cursor-pointer flex-col gap-2">
+              <input
+                type="radio"
+                name="template"
+                value={t.id}
+                checked={current === t.id}
+                onChange={() => commit((d) => ({ ...d, templateId: t.id }))}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden
+                className="relative aspect-[8.5/11] overflow-hidden rounded-[6px] bg-surface shadow-edge transition-shadow duration-300 ease-out group-hover:shadow-[inset_0_0_0_1px_var(--rule)] peer-checked:shadow-[inset_0_0_0_2px_var(--ink)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink"
+              >
+                <span className="absolute top-0 left-0 block origin-top-left [zoom:0.19]" style={{ width: 816, padding: "0.6in" }}>
+                  <ResumeDocument doc={{ ...doc, templateId: t.id }} />
+                </span>
+              </span>
+              <span className="flex flex-col">
+                <span className="text-sm font-medium text-ink">{t.name}</span>
+                <span className="text-xs text-faint">{t.note}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset disabled={current === "minimal"} className="disabled:opacity-60">
+        <legend className="pb-1 text-[15px] font-medium text-ink">Heading colour</legend>
+        <p className="pb-3 text-sm text-faint">{current === "minimal" ? "Minimal prints in ink only." : "Colours the name and section headings on the page."}</p>
+        <div className="flex flex-wrap gap-1">
+          {ACCENTS.map((a) => (
+            <label key={a.name} title={a.name} className="relative flex size-11 cursor-pointer items-center justify-center rounded-pill">
+              <input
+                type="radio"
+                name="accent"
+                value={a.value ?? ""}
+                checked={accent === a.value}
+                onChange={() => commit((d) => ({ ...d, accent: a.value }))}
+                aria-label={a.name}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden
+                className="size-7 rounded-pill shadow-edge peer-checked:shadow-[0_0_0_2px_var(--surface),0_0_0_4px_var(--ink)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ink"
+                style={{ background: a.value ?? "var(--ink)" }}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </div>
+  );
+}
+
+/** One headline number of the Score tab. */
+function Stat({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-input bg-sunk/70 p-3">
+      <dt className="text-xs text-faint">{label}</dt>
+      <dd className="text-[17px] font-medium text-ink tabular-nums">{value}</dd>
+      <dd className="text-xs text-body">{note}</dd>
+    </div>
+  );
+}
+
+/** Score (truth rule 5): plain checks computed here from the document, each named with what it flags. */
 function CheckTab() {
   const { check, jump } = useWs();
+  const s = check.stats;
+  const pct = (x: { done: number; of: number }) => (x.of ? `${Math.round((x.done / x.of) * 100)}%` : "None yet");
   return (
     <div className="flex flex-col gap-5">
+      <dl className="grid grid-cols-2 gap-2">
+        <Stat label="Completion" value={pct(s.completion)} note={`${s.completion.done} of ${s.completion.of} contact fields and sections filled`} />
+        <Stat label="Cited lines" value={s.cited ? `${s.cited.done} of ${s.cited.of}` : "…"} note="Lines resting on facts you confirmed" />
+        <Stat label="Length" value={s.pages === null ? "…" : s.pages === 1 ? "1 page" : `${s.pages} pages`} note="At US Letter, as it prints" />
+        <Stat label="With a number" value={`${s.metrics.done} of ${s.metrics.of}`} note="Experience and project lines" />
+      </dl>
       <div className="flex flex-col gap-2">
         <h3 className="text-[15px] font-medium text-ink">Resume check</h3>
         {check.score === null ? (
@@ -170,6 +265,8 @@ function MatchTab() {
   const text = lines.map((l) => l.line.text.toLowerCase()).join("\n");
   const linesCiting = (ids: string[]) => lines.filter((l) => l.line.factIds.some((f) => ids.includes(f))).map((l) => l.line.id);
   const skills = ws.doc.sections.find((s) => s.kind === "skills");
+  const plans = fit.keywords.map((k) => ({ k, plan: keywordPlan(k, text, facts) }));
+  const covered = plans.filter((p) => p.plan.kind === "in_resume").length;
 
   return (
     <div className="flex flex-col gap-7">
@@ -266,10 +363,15 @@ function MatchTab() {
         <h3 id="fit-kw" className="text-[15px] font-medium text-ink">
           Keywords from the posting
         </h3>
+        <p className="text-sm text-body">
+          <span className="font-medium text-ink tabular-nums">
+            {covered} of {plans.length}
+          </span>{" "}
+          in this resume. Kairos adds a keyword only when a fact you confirmed backs it.
+        </p>
         <ul className="flex flex-col">
-          {fit.keywords.map((k) => {
-            const inResume = text.includes(k.term.toLowerCase());
-            const confirmed = k.factIds.filter((id) => facts.get(id)?.confirmed);
+          {plans.map(({ k, plan }) => {
+            const inResume = plan.kind === "in_resume";
             return (
               <li key={k.term} className="flex flex-col gap-2 border-t border-line py-3">
                 <div className="flex items-center gap-3">
@@ -277,28 +379,23 @@ function MatchTab() {
                     {inResume ? <Check size={12} weight="bold" /> : null}
                   </span>
                   <p className="min-w-0 flex-1 text-[15px] text-ink">{k.term}</p>
-                  {inResume ? <StatusWord tone="positive">In resume</StatusWord> : null}
+                  {inResume ? <StatusWord tone="positive">In resume</StatusWord> : plan.kind === "not_in_facts" ? <StatusWord tone="neutral">Not in your facts</StatusWord> : null}
                 </div>
-                {inResume ? null : k.factIds.length ? (
-                  confirmed.length ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className={cn(HIT, "self-start")}
-                      disabled={!skills}
-                      onClick={() => skills && ws.commit((d) => addLine(d, skills.id, null, k.term, confirmed))}
-                    >
+                {plan.kind === "add" ? (
+                  <div className="flex flex-col gap-2">
+                    <FactChips ids={plan.factIds} />
+                    <Button size="sm" variant="secondary" className={cn(HIT, "self-start")} disabled={!skills} onClick={() => skills && ws.commit((d) => addKeyword(d, skills.id, k.term, plan))}>
                       Add to skills<span className="sr-only">: {k.term}</span>
                     </Button>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <ConfirmFacts ids={unconfirmedIds(k.factIds, facts)} label="Confirm the fact" />
-                      <p className="text-sm text-faint">Then you can add it to skills.</p>
-                    </div>
-                  )
-                ) : (
-                  <NoteFact cta="Add as a fact if true" placeholder={`How you have used ${k.term}`} />
-                )}
+                  </div>
+                ) : plan.kind === "confirm" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ConfirmFacts ids={unconfirmedIds(plan.factIds, facts)} label="Confirm the fact" />
+                    <p className="text-sm text-faint">Then you can add it to skills.</p>
+                  </div>
+                ) : plan.kind === "not_in_facts" ? (
+                  <NoteFact cta="Add it as a fact, if it is true" placeholder={`Where you have used ${k.term}`} />
+                ) : null}
               </li>
             );
           })}

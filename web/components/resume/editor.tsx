@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDown,
+  ArrowsDownUp,
   ArrowUp,
   CaretLineLeft,
   CaretLineRight,
@@ -142,8 +143,8 @@ function EditorTab() {
               title={s.title}
               badges={
                 <>
-                  {ai ? <Tag tone="ink">AI {ai}</Tag> : AI_KINDS.has(s.kind) && lines ? <Tag>AI</Tag> : null}
-                  {lines ? null : <Tag tone="warn">Empty</Tag>}
+                  {ai ? <Tag tone="ink">{ai} to review</Tag> : null}
+                  {!lines ? <Tag tone="warn">Empty</Tag> : AI_KINDS.has(s.kind) ? <Tag>AI-assisted</Tag> : <Tag>Custom</Tag>}
                   {s.hidden ? <Tag>Hidden</Tag> : null}
                 </>
               }
@@ -778,15 +779,19 @@ function AskBlock({ label, req, show }: { label: string; req: Omit<SuggestionReq
 }
 
 function AddSection() {
-  const { doc, commit, setOpenItems, openItems } = useWs();
+  const { doc, commit, setOpenItems, openItems, openLeft } = useWs();
   const [title, setTitle] = useState<string | null>(null);
   const full = doc.sections.length >= MAX_SECTIONS;
   if (title === null)
     return (
-      <div className="px-4 pt-4">
+      <div className="flex flex-wrap items-center gap-x-1 px-4 pt-4">
         <Button size="sm" variant="ghost" className={cn(HIT, "-ml-2")} disabled={full} onClick={() => setTitle("")}>
           <Plus size={16} weight="light" aria-hidden />
           {full ? "Twelve sections is the most a resume holds" : "Add section"}
+        </Button>
+        <Button size="sm" variant="ghost" className={HIT} onClick={() => openLeft("layout")}>
+          <ArrowsDownUp size={16} weight="light" aria-hidden />
+          Reorder and rename
         </Button>
       </div>
     );
