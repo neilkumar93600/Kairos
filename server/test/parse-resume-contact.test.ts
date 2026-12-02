@@ -38,6 +38,7 @@ describe("header block (blank profile name)", () => {
     "RESUME heading": [`RESUME\nPriya Raman\npriya@example.com\n${body}`, /Priya|Raman/],
     "Name | Title": [`Priya Raman | Software Engineer\npriya@example.com\n${body}`, /Priya|Raman/],
     "Name, PhD": [`Priya Raman, PhD\npriya@example.com\n${body}`, /Priya|Raman/],
+    "name and contact split only by spaces": [`Priya Raman  priya@example.com  +1 555 123 4567\n${body}`, /Priya|Raman/],
     "5-word name": [`Maria Del Carmen Lopez Ruiz\nmaria@example.com\n${body}`, /Maria|Carmen|Lopez|Ruiz/],
     "lowercase": [`priya raman\npriya@example.com\n${body}`, /priya raman/i],
     "name on contact line": [`Priya Raman | priya@example.com | +1 415 555 0134\n${body}`, /Priya|Raman/],

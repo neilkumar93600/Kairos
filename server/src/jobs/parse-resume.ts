@@ -46,7 +46,8 @@ function headerBlock(source: string): { text: string; names: string[] } {
   const names: string[] = [];
   idx.slice(0, at + 1).forEach((i, n) => {
     lines[i] = (lines[i] ?? "")
-      .split(/(\s*[|•·–—,]\s*)/)
+      // 2+ spaces or a tab separate segments too: PDF text often puts "Name  email  phone" on one line (appsec R1c).
+      .split(/(\s*[|•·–—,]\s*|\s{2,}|\t)/)
       .map((seg, k) => {
         const words = seg.trim().split(/\s+/).length;
         if (k % 2 || !seg.trim() || NOT_A_NAME.test(seg)) return seg;
