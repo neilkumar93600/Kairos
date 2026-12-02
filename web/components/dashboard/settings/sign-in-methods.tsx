@@ -12,6 +12,7 @@ import { Button } from "../../shared/button";
 import { ErrorNote } from "../../shared/error-note";
 import { Panel } from "../../shared/panel";
 import { Skeleton } from "../../shared/skeleton";
+import { SetPassword } from "./set-password";
 import { StatusWord } from "../../shared/status";
 
 type Social = "google" | "apple" | "github" | "linkedin";
@@ -26,7 +27,7 @@ const METHODS: Method[] = [
 ];
 
 const TITLE = "Sign-in methods";
-const BODY = "The ways you can sign in to this account.";
+const BODY = "Ways to sign in to this account.";
 /** 36px dense-row pills keep a 44px hit area. */
 const HIT = "relative after:absolute after:inset-x-0 after:-inset-y-1";
 
@@ -107,9 +108,9 @@ export function SignInMethods() {
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p className="text-base font-medium text-ink">{m.name}</p>
                 {account ? (
-                  <StatusWord tone="positive">Connected</StatusWord>
+                  <StatusWord tone="positive">{m.id === "credential" ? "Password set" : "Connected"}</StatusWord>
                 ) : m.id === "credential" ? (
-                  <p className="text-sm text-faint">Not set. Sign out, then use Forgot password to set one.</p>
+                  <p className="text-sm text-faint">No password yet</p>
                 ) : null}
               </div>
               {account ? (
@@ -123,6 +124,7 @@ export function SignInMethods() {
                   {pending ? "Opening…" : "Connect"}
                 </Button>
               )}
+              {m.id === "credential" && !account ? <SetPassword /> : null}
               {rowNote ? (
                 <p role="alert" className="basis-full pl-14 text-sm text-bad">
                   {rowNote}

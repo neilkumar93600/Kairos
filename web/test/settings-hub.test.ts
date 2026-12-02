@@ -52,6 +52,7 @@ describe("settings hub statuses (T-014)", () => {
     expect(forwardingStatus(null)).toBe("Not set up yet");
     expect(extensionStatus(true)).toBe("Installed in this browser");
     expect(extensionStatus(false)).not.toMatch(/connected/i);
+    expect(extensionStatus(false)).toBe("Extension not found in this browser");
   });
 });
 

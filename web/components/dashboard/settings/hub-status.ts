@@ -54,5 +54,5 @@ export function forwardingStatus(address: string | null): string {
 
 /** Only what this browser can tell: whether the extension answers. Whether it is signed in is not knowable here. */
 export function extensionStatus(installed: boolean): string {
-  return installed ? "Installed in this browser" : "Not installed in this browser";
+  return installed ? "Installed in this browser" : "Extension not found in this browser";
 }
