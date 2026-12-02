@@ -112,12 +112,13 @@ function pick(...slugs: string[]): PostMeta[] {
 }
 
 export const postFans = {
-  // Matches and Preferences.
+  // The one fan in the app: the Matches empty state (docs/DESIGN.md D16, amended 2026-12-02). Preferences still passes it
+  // until T-016.9 drops it there.
   setup: {
     caption: "Three notes on setting your rules",
     posts: pick("setting-search-rules-after-a-layoff", "us-roles-from-india-location-and-sponsorship-rules", "opt-job-search-sponsorship-filter"),
   },
-  // Queue and Applications.
+  /** @deprecated Queue and Applications move to a SAMPLE `preview` (EmptyState) in T-016.7. Delete this once they stop passing it. */
   review: {
     caption: "Three notes on what happens before anything is sent",
     posts: pick("how-the-truth-lock-works", "what-a-credit-pays-for", "why-we-cap-applications-per-company"),
