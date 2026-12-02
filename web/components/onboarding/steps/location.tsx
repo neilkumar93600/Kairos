@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Field, Input } from "@/components/shared/field";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { useProfile } from "@/hooks/use-profile";
-import { ChipsInput } from "../chips-input";
+import { ChipsInput } from "@/components/shared/chips-input";
 import { contactOf } from "../form/contact";
 import { useWizard, type StepProps } from "../wizard";
 import { Choice } from "./work-auth";

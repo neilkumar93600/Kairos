@@ -5,7 +5,6 @@ import { SlidersHorizontal } from "@phosphor-icons/react";
 import { useProfile } from "@/hooks/use-profile";
 import { Button } from "../../shared/button";
 import { EmptyEm, EmptyState } from "../../shared/empty-state";
-import { postFans } from "@/content/blog-meta";
 import { Skeleton } from "../../shared/skeleton";
 import { RetryNote } from "../profile/fact-list";
 import { PreferencesForm, RULE_ROW } from "./preferences-form";
@@ -28,7 +27,6 @@ export function PreferencesPanel() {
           title={<>No <EmptyEm>fit rules</EmptyEm> yet</>}
           body="Kairos matches nothing until you say which roles, places and limits fit you."
           action={<Button onClick={() => setStarted(true)}>Set your fit rules</Button>}
-          fan={postFans.setup}
         />
       </div>
     );
@@ -38,7 +36,7 @@ export function PreferencesPanel() {
 /** Loading state (VibeUI bn-5): the four rule panels with their row counts, so nothing moves when the form arrives. */
 export function PreferencesSkeleton() {
   return (
-    <div role="status" aria-busy="true" className="flex max-w-4xl flex-col gap-6">
+    <div role="status" aria-busy="true" className="flex max-w-4xl flex-col gap-6 xl:grid xl:max-w-6xl xl:grid-cols-2 xl:items-start">
       <span className="sr-only">Loading preferences</span>
       {[2, 3, 3, 2].map((rows, i) => (
         <div key={i} className="glass-panel rounded-card">
