@@ -9,7 +9,7 @@ import { useFacts, useProfileActions, type Fact } from "@/hooks/use-profile";
 import { ApiError } from "@/lib/api";
 import { DRAFTS, draftKey } from "@/lib/onboarding/form-facts";
 import { forgetPendingBase, readSession, writeSession } from "@/lib/onboarding/session";
-import { ChipsInput } from "../chips-input";
+import { ChipsInput } from "@/components/shared/chips-input";
 import { failureOf } from "../steps/upload";
 
 /** Shared by the fill-in form's sections (spec 5.3b): the section state hook, fact writing, and the field pieces. */

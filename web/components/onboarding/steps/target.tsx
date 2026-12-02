@@ -6,7 +6,7 @@ import { usePollImport } from "@/hooks/use-onboarding";
 import { ApiError } from "@/lib/api";
 import { prefillRoles, ROLE_LIMITS, titlesFrom } from "@/lib/onboarding/flow";
 import { cn } from "@/lib/utils";
-import { ChipsInput } from "../chips-input";
+import { ChipsInput } from "@/components/shared/chips-input";
 import { useWizard, type StepProps } from "../wizard";
 
 // ponytail: a static list of common titles; swap for a server list when one exists.

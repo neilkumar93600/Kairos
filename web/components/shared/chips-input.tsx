@@ -21,13 +21,22 @@ interface ChipsInputProps {
   /** Shown below the help, and read with the field. */
   error?: string;
   autoComplete?: string;
+  /**
+   * The caller draws the label, help and error (ids `${id}-help` and `${id}-error`, label `htmlFor` the id); this renders
+   * the field and its chips only.
+   */
+  bare?: boolean;
 }
+
+const CHIPS = "flex flex-wrap gap-2 mt-2.5";
+const CHIP =
+  "relative inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-pill px-3.5 py-1.5 text-left text-[15px] leading-snug wrap-anywhere before:absolute before:-inset-y-1 before:inset-x-0 before:content-['']";
 
 /**
  * Type and press Enter to add a chip; addChip drops blanks, case duplicates and anything past the cap. Text left typed
- * without Enter is added when the field loses focus, which pressing Continue does before it saves.
+ * without Enter is added when the field loses focus, which pressing Continue or Save does before it reads the list.
  */
-export function ChipsInput({ id, label, optional, placeholder, values, onChange, max, minLen, maxLen, options = [], help, error, autoComplete }: ChipsInputProps) {
+export function ChipsInput({ id, label, optional, placeholder, values, onChange, max, minLen, maxLen, options = [], help, error, autoComplete, bare }: ChipsInputProps) {
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const q = text.trim().toLowerCase();
@@ -42,12 +51,17 @@ export function ChipsInput({ id, label, optional, placeholder, values, onChange,
     setText("");
   };
 
+  const hasHelp = bare || help;
+  const hasError = !!error;
+
   return (
     <div className="ob-field">
-      <label htmlFor={id} className="ob-label">
-        {label}
-        {optional ? <span className="ob-label__opt"> (optional)</span> : null}
-      </label>
+      {bare ? null : (
+        <label htmlFor={id} className="mb-2 block text-sm font-medium text-ink">
+          {label}
+          {optional ? <span className="font-normal text-faint"> (optional)</span> : null}
+        </label>
+      )}
       <Input
         ref={input}
         id={id}
@@ -56,7 +70,7 @@ export function ChipsInput({ id, label, optional, placeholder, values, onChange,
         maxLength={maxLen}
         autoComplete={autoComplete}
         enterKeyHint="enter"
-        aria-describedby={[help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
+        aria-describedby={[hasHelp && `${id}-help`, hasError && `${id}-error`].filter(Boolean).join(" ") || undefined}
         aria-invalid={error ? true : undefined}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => add(text)}
@@ -67,12 +81,12 @@ export function ChipsInput({ id, label, optional, placeholder, values, onChange,
         }}
       />
       {values.length ? (
-        <div className="ob-chips">
+        <div className={CHIPS}>
           {values.map((v) => (
             <button
               key={v}
               type="button"
-              className="ob-chip ob-chip--on"
+              className={`${CHIP} bg-ink text-on-action`}
               aria-label={`Remove ${v}`}
               onClick={() => {
                 onChange(values.filter((x) => x !== v));
@@ -80,18 +94,18 @@ export function ChipsInput({ id, label, optional, placeholder, values, onChange,
               }}
             >
               {v}
-              <X size={14} aria-hidden />
+              <X size={14} aria-hidden className="flex-none" />
             </button>
           ))}
         </div>
       ) : null}
       {suggestions.length ? (
-        <div className="ob-chips" role="group" aria-label="Suggestions">
+        <div className={CHIPS} role="group" aria-label="Suggestions">
           {suggestions.map((s) => (
             <button
               key={s}
               type="button"
-              className="ob-chip"
+              className={`${CHIP} bg-surface text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--rule)_25%,transparent)] hover:shadow-edge`}
               // Keeps focus in the field, so half-typed text is replaced by the suggestion rather than added on blur.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -99,19 +113,19 @@ export function ChipsInput({ id, label, optional, placeholder, values, onChange,
                 input.current?.focus();
               }}
             >
-              <Plus size={14} aria-hidden />
+              <Plus size={14} aria-hidden className="flex-none" />
               {s}
             </button>
           ))}
         </div>
       ) : null}
-      {help ? (
-        <p id={`${id}-help`} className="ob-help">
+      {!bare && help ? (
+        <p id={`${id}-help`} className="mt-2 text-sm text-faint">
           {help}
         </p>
       ) : null}
-      {error ? (
-        <p id={`${id}-error`} role="alert" className="ob-help text-bad">
+      {!bare && error ? (
+        <p id={`${id}-error`} role="alert" className="mt-2 text-sm text-bad">
           {error}
         </p>
       ) : null}
