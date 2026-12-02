@@ -1,13 +1,14 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { MagnifyingGlassMinus, MagnifyingGlassPlus } from "@phosphor-icons/react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { MagnifyingGlassMinus, MagnifyingGlassPlus, X } from "@phosphor-icons/react";
 import type { Resume, ResumeEntry, ResumeLine, ResumeSection, ResumeSuggestion } from "@auto-career/shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { EmptyEm, EmptyState } from "../shared/empty-state";
-import { Citations, IconButton, tabList, tabTrigger } from "./bits";
-import { PAGE_CONTENT_PX } from "./model";
+import { Button } from "../shared/button";
+import { Citations, FactChips, IconButton, tabList, tabTrigger } from "./bits";
+import { DEFAULT_TEMPLATE, PAGE_CONTENT_PX, locateLine } from "./model";
 import { SuggestionActions } from "./review";
 import { useWs } from "./workspace";
 
@@ -146,7 +147,13 @@ export function ResumeDocument({ doc, print, highlight, redlines }: { doc: Resum
   }
 
   return (
-    <article className="rdoc" data-density={doc.density} aria-label={print ? undefined : `${doc.contact.name || "Your"} resume`}>
+    <article
+      className="rdoc"
+      data-density={doc.density}
+      data-template={doc.templateId ?? DEFAULT_TEMPLATE}
+      style={doc.accent && doc.templateId !== "minimal" ? ({ "--rdoc-accent": doc.accent } as CSSProperties) : undefined}
+      aria-label={print ? undefined : `${doc.contact.name || "Your"} resume`}
+    >
       <H1 className="rdoc-name">{doc.contact.name || "Your name"}</H1>
       {contact.length ? <p className="rdoc-contact">{contact.join("  ·  ")}</p> : null}
       {doc.sections
@@ -201,6 +208,15 @@ export function DocumentPane({ pages }: { pages: number }) {
   };
   const i = ZOOMS.indexOf(zoom);
 
+  // The citation view: a line clicked in the preview, with the facts it rests on. Keyboard users get the same facts
+  // under every line in the Editor tab.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const cited = pickedId ? locateLine(ws.doc, pickedId) : null;
+  const pick = (id: string | null) => {
+    setPickedId(id);
+    ws.setHighlight(id ? [id] : []);
+  };
+
   const page = (redline: boolean) => (
     <div className="flex justify-center pb-6">
       <div
@@ -252,8 +268,40 @@ export function DocumentPane({ pages }: { pages: number }) {
             <span className="ml-2 text-sm text-faint tabular-nums">{pages > 1 ? `${pages} pages` : "1 page"}</span>
           </div>
         </div>
+        {cited && ws.centreTab === "preview" ? (
+          <div role="region" aria-label="Facts this line cites" className="flex flex-col gap-2 rounded-card bg-surface p-3 shadow-edge">
+            <div className="flex items-start gap-2">
+              <p className="min-w-0 flex-1 pt-2.5 text-sm text-ink">
+                <span className="text-faint">This line cites: </span>
+                {cited.line.text}
+              </p>
+              <IconButton label="Close the citation" onClick={() => pick(null)}>
+                <X size={18} weight="light" />
+              </IconButton>
+            </div>
+            <FactChips ids={cited.line.factIds} />
+            <Button
+              size="sm"
+              variant="ghost"
+              className="-ml-2 self-start"
+              onClick={() => ws.jump({ label: cited.line.text, lineId: cited.line.id, sectionId: cited.section.id })}
+            >
+              Edit this line
+            </Button>
+          </div>
+        ) : null}
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto rounded-card">
-          <TabsContent value="preview">{page(false)}</TabsContent>
+          <TabsContent
+            value="preview"
+            title="Click a line to see the facts it cites"
+            className="[&_[data-line-id]]:cursor-pointer"
+            onClick={(e) => {
+              const id = (e.target as HTMLElement).closest<HTMLElement>("[data-line-id]")?.dataset.lineId;
+              if (id) pick(id);
+            }}
+          >
+            {page(false)}
+          </TabsContent>
           <TabsContent value="edits">
             {pending.length ? (
               <>

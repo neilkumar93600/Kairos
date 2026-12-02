@@ -2,16 +2,16 @@
 
 import { queueRefusal } from "@/lib/queue-outcome";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ArrowCounterClockwise, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
 import type { FactKind, JobFit, Resume, ResumeSuggestion, SuggestionRequest } from "@auto-career/shared";
 import { useApplicationActions, type ApplicationRow } from "@/hooks/use-applications";
-import { useJobFit, useTailor } from "@/hooks/use-jobs";
+import { useJobFit } from "@/hooks/use-jobs";
 import { useMatchActions, useMatches, type Match } from "@/hooks/use-matches";
 import { useFacts, useProfileActions, type Fact } from "@/hooks/use-profile";
-import { useResume, useResumeActions } from "@/hooks/use-resume";
+import { useResumeActions, useResumeDetail, useResumeLibraryActions, useTailorFrom } from "@/hooks/use-resume";
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { RetryNote } from "../dashboard/profile/fact-list";
@@ -36,12 +36,14 @@ const BOTH_PANELS = "(min-width: 1760px)";
 type Snap = { doc: Resume; handled: string[] };
 type AskResult = { suggestions: ResumeSuggestion[]; factCreated: Fact | null };
 export type LeftTab = "editor" | "review" | "layout";
-export type RightTab = "check" | "match";
+export type RightTab = "templates" | "check" | "match";
 type View = "edit" | "preview" | "match";
 type SaveStateName = "saved" | "saving" | "error" | "tailor" | "unsaved";
 
 interface WsValue {
   mode: "base" | "tailor";
+  /** The library id of the resume on screen: the base being edited, or the job's tailored copy. */
+  resumeId: string;
   jobId: string | null;
   doc: Resume;
   /** One user edit: one undo step, one autosave in base mode. */
@@ -112,21 +114,17 @@ function lockedIds(error: unknown) {
   return new Set(d?.lineIds ?? []);
 }
 
-/** `/resume` edits the base resume; `/resume?job=<jobId>` tailors a copy for one job that only Create draft keeps. */
-export function ResumeWorkspace() {
-  const jobId = useSearchParams().get("job");
-  return jobId ? <TailorLoader jobId={jobId} /> : <BaseLoader />;
-}
-
-function BaseLoader() {
-  const q = useResume();
+/** `/resume?id=<resumeId>`: one resume of the library, saved as you edit (PUT /resumes/:id). */
+export function BaseLoader({ id }: { id: string }) {
+  const q = useResumeDetail(id);
   if (q.isPending) return <WorkspaceSkeleton />;
   if (q.error) return <LoadFailed error={q.error} onRetry={() => q.refetch()} />;
-  return <Workspace key="base" initial={q.data} />;
+  return <Workspace key={id} initial={q.data} resumeId={id} />;
 }
 
-function TailorLoader({ jobId }: { jobId: string }) {
-  const q = useTailor(jobId);
+/** `/resume?job=<jobId>[&base=<resumeId>]`: the job's tailored copy; edits reach the job only through Create draft. */
+export function TailorLoader({ jobId, baseId = null }: { jobId: string; baseId?: string | null }) {
+  const q = useTailorFrom(jobId, baseId);
   if (q.isPending) return <WorkspaceSkeleton />;
   // 404: no match or application for this job. Tailoring starts from Matches or from a pasted posting.
   if (q.error instanceof ApiError && q.error.status === 404)
@@ -140,18 +138,18 @@ function TailorLoader({ jobId }: { jobId: string }) {
                 Go to Matches
               </ButtonLink>
               <ButtonLink href="/resume" variant="ghost">
-                Back to base resume
+                Back to your resumes
               </ButtonLink>
             </div>
           </Panel>
           <Panel title="From a posting link">
-            <PasteJob />
+            <PasteJob base={baseId} />
           </Panel>
         </div>
       </>
     );
   if (q.error) return <LoadFailed error={q.error} onRetry={() => q.refetch()} />;
-  return <Workspace key={jobId} initial={q.data.resume} jobId={jobId} initialSuggestions={q.data.suggestions} initialFit={q.data.fit} />;
+  return <Workspace key={jobId} initial={q.data.resume} resumeId={q.data.resume.id} jobId={jobId} initialSuggestions={q.data.suggestions} initialFit={q.data.fit} />;
 }
 
 function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
@@ -163,7 +161,19 @@ function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void })
   );
 }
 
-function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit = null }: { initial: Resume; jobId?: string | null; initialSuggestions?: ResumeSuggestion[]; initialFit?: JobFit | null }) {
+function Workspace({
+  initial,
+  resumeId,
+  jobId = null,
+  initialSuggestions = [],
+  initialFit = null,
+}: {
+  initial: Resume;
+  resumeId: string;
+  jobId?: string | null;
+  initialSuggestions?: ResumeSuggestion[];
+  initialFit?: JobFit | null;
+}) {
   const mode = jobId ? "tailor" : "base";
   const router = useRouter();
   const xl = useMedia("(min-width: 1280px)");
@@ -226,7 +236,7 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
     return made;
   }
 
-  const { save, suggest } = useResumeActions();
+  const { save, suggest } = useResumeActions(resumeId);
   async function ask(req: Omit<SuggestionRequest, "jobId">, { merge = true } = {}) {
     const r = await suggest.mutateAsync({ ...req, ...(jobId ? { jobId } : {}) });
     if (merge) setPool((p) => mergeSuggestions(p, r.suggestions));
@@ -362,6 +372,7 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
 
   const value: WsValue = {
     mode,
+    resumeId,
     jobId,
     doc,
     commit,
@@ -426,13 +437,9 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
           <nav aria-label="Breadcrumb" className="min-w-0">
             <ol className="flex min-w-0 flex-wrap items-center gap-x-2 font-display text-[26px] leading-[1.2] tracking-[-0.025em]">
               <li className="text-faint">
-                {mode === "tailor" ? (
-                  <Link href="/resume" className="underline decoration-1 underline-offset-4 transition-colors duration-300 ease-out hover:text-ink">
-                    Resume
-                  </Link>
-                ) : (
-                  "Resume"
-                )}
+                <Link href="/resume" className="underline decoration-1 underline-offset-4 transition-colors duration-300 ease-out hover:text-ink">
+                  Resumes
+                </Link>
               </li>
               <li aria-hidden className="text-faint">
                 /
@@ -441,7 +448,7 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
                 {mode === "tailor" ? (
                   <h1 className="text-balance text-ink">Tailoring for {fit ? `${fit.title} at ${fit.company}` : "this job"}</h1>
                 ) : (
-                  <ResumeName />
+                  <ResumeName resumeId={resumeId} initial={initial.libraryName ?? initial.name} />
                 )}
               </li>
             </ol>
@@ -452,6 +459,12 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
               Undo
             </Button>
             <SaveState state={saveState} locked={locked.size} onRetry={() => runSave(doc)} />
+            {mode === "tailor" ? (
+              <Button variant="ghost" size="sm" className={HIT} onClick={download}>
+                <DownloadSimple size={18} weight="light" aria-hidden />
+                Download PDF
+              </Button>
+            ) : null}
             <div className="max-sm:hidden">{action}</div>
           </div>
         </header>
@@ -460,7 +473,7 @@ function Workspace({ initial, jobId = null, initialSuggestions = [], initialFit 
           <p className="rounded-card bg-sunk px-4 py-3 text-sm text-ink">
             Changes here go into this job&apos;s draft, not your base resume.{" "}
             <Link href="/resume" className="font-medium whitespace-nowrap underline underline-offset-3 hover:no-underline">
-              Back to base resume
+              Back to your resumes
             </Link>
           </p>
         ) : null}
@@ -534,33 +547,38 @@ function Pane({ show, children }: { show: boolean; children: ReactNode }) {
   return <div className={cn("flex min-h-0 min-w-0 flex-col", !show && "max-xl:hidden")}>{children}</div>;
 }
 
-/** The last breadcrumb is the page's h1 and the resume's name, renamed in place. */
-function ResumeName() {
-  const { doc, commit } = useWs();
+/** The last breadcrumb is the page's h1 and the resume's library name, renamed in place (PATCH /resumes/:id). */
+function ResumeName({ resumeId, initial }: { resumeId: string; initial: string }) {
+  const { rename } = useResumeLibraryActions();
+  const [name, setName] = useState(initial);
   const [editing, setEditing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const done = () => {
     setEditing(false);
     setTimeout(() => button.current?.focus(), 0);
   };
+  const commit = (v: string) => {
+    const next = v.trim().slice(0, 80);
+    if (!next || next === name) return;
+    const before = name;
+    setName(next);
+    rename.mutate({ id: resumeId, name: next }, { onError: () => setName(before) });
+  };
   return (
     <h1 className="flex min-w-0 items-center gap-1 text-ink">
       {editing ? (
-        <CommitInput
-          autoFocus
-          aria-label="Resume name"
-          maxLength={120}
-          value={doc.name}
-          onCommit={(v) => (v.trim() ? commit((d) => ({ ...d, name: v.trim() })) : undefined)}
-          onBlur={done}
-          className="h-11 w-72 max-w-full font-display text-[22px] tracking-[-0.02em]"
-        />
+        <CommitInput autoFocus aria-label="Resume name" maxLength={80} value={name} onCommit={commit} onBlur={done} className="h-11 w-72 max-w-full font-display text-[22px] tracking-[-0.02em]" />
       ) : (
         <>
-          <span className="truncate">{doc.name}</span>
+          <span className="truncate">{name}</span>
           <IconButton ref={button} label="Rename resume" onClick={() => setEditing(true)}>
             <PencilSimple size={18} weight="light" />
           </IconButton>
+          {rename.isError ? (
+            <span role="alert" className="font-sans text-sm text-bad">
+              Not renamed. Try again.
+            </span>
+          ) : null}
         </>
       )}
     </h1>
@@ -596,12 +614,12 @@ function SaveState({ state, locked, onRetry }: { state: SaveStateName; locked: n
  * The print copy: the same document, portalled under body. On screen it sits off canvas and invisible, and it is the
  * measuring copy for page count and long lines; the print stylesheet shows only it, at US Letter.
  */
-function PrintCopy({ doc, onMeasure }: { doc: Resume; onMeasure: (m: Measure) => void }) {
+export function PrintCopy({ doc, onMeasure }: { doc: Resume; onMeasure?: (m: Measure) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef("");
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !onMeasure) return;
     const measure = () => {
       const longLineIds = [...el.querySelectorAll<HTMLElement>("[data-line-id]")]
         .filter((n) => {

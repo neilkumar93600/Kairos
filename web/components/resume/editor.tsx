@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDown,
+  ArrowsDownUp,
   ArrowUp,
   CaretLineLeft,
   CaretLineRight,
@@ -35,6 +36,7 @@ import { Field, Input, Select, Textarea } from "../shared/field";
 import { Skeleton } from "../shared/skeleton";
 import { CommitInput, ConfirmFacts, FactChips, HIT, IconButton, InlineError, Rail, SuggestionSkeletons, Tag, iconButton, menuItem, tabList, tabTrigger } from "./bits";
 import { addLine, blankEntry, editEntry, editSection, moveEntry, moveLine, moveSection, newId, removeLine, setLine, sortNewestFirst } from "./model";
+import { tailorHref } from "./library-model";
 import { ReviewTab, SuggestionCard } from "./review";
 import { useWs } from "./workspace";
 
@@ -141,8 +143,8 @@ function EditorTab() {
               title={s.title}
               badges={
                 <>
-                  {ai ? <Tag tone="ink">AI {ai}</Tag> : AI_KINDS.has(s.kind) && lines ? <Tag>AI</Tag> : null}
-                  {lines ? null : <Tag tone="warn">Empty</Tag>}
+                  {ai ? <Tag tone="ink">{ai} to review</Tag> : null}
+                  {!lines ? <Tag tone="warn">Empty</Tag> : AI_KINDS.has(s.kind) ? <Tag>AI-assisted</Tag> : <Tag>Custom</Tag>}
                   {s.hidden ? <Tag>Hidden</Tag> : null}
                 </>
               }
@@ -188,7 +190,7 @@ function TargetJob() {
         <p className="text-sm text-body">
           Tailoring for <span className="font-medium text-ink">{ws.fit ? `${ws.fit.title} at ${ws.fit.company}` : "this job"}</span>.{" "}
           <Link href="/resume" className="font-medium text-ink underline underline-offset-3 hover:no-underline">
-            Back to base resume
+            Back to your resumes
           </Link>
         </p>
       ) : (
@@ -204,7 +206,7 @@ function TargetJob() {
           {top.map((m) => (
             <li key={m.id}>
               <Link
-                href={`/resume?job=${encodeURIComponent(m.job.id)}`}
+                href={tailorHref(m.job.id, ws.mode === "base" ? ws.resumeId : null)}
                 aria-current={m.job.id === ws.jobId ? "page" : undefined}
                 className="flex min-h-14 items-center justify-between gap-3 rounded-input px-2 py-2 transition-colors duration-300 ease-out hover:bg-sunk active:bg-sunk aria-[current=page]:bg-sunk"
               >
@@ -223,7 +225,7 @@ function TargetJob() {
       ) : (
         <p className="text-sm text-body">No matches yet. Paste a posting link, or come back when Matches has jobs.</p>
       )}
-      <PasteJob />
+      <PasteJob base={ws.mode === "base" ? ws.resumeId : null} />
     </div>
   );
 }
@@ -236,7 +238,7 @@ function importError(error: unknown) {
 }
 
 /** Paste a job URL (spec section 4): checked in the browser, then imported. Below the fit bar shows why, and lets you go on. */
-export function PasteJob() {
+export function PasteJob({ base = null }: { base?: string | null }) {
   const router = useRouter();
   const imp = useImportJob();
   const [url, setUrl] = useState("");
@@ -248,7 +250,7 @@ export function PasteJob() {
     const u = url.trim();
     if (!SUPPORTED_BOARD.test(u)) return setLocal("Paste a Greenhouse, Lever or Ashby posting link that starts with https://");
     setLocal(null);
-    imp.mutate({ url: u }, { onSuccess: (r) => (r.fit.passed ? router.push(`/resume?job=${encodeURIComponent(r.jobId)}`) : setBelow(r)) });
+    imp.mutate({ url: u }, { onSuccess: (r) => (r.fit.passed ? router.push(tailorHref(r.jobId, base)) : setBelow(r)) });
   };
   const error = local ?? (imp.error ? importError(imp.error) : null);
   return (
@@ -289,7 +291,7 @@ export function PasteJob() {
               <li key={r}>{r}</li>
             ))}
           </ul>
-          <ButtonLink href={`/resume?job=${encodeURIComponent(below.jobId)}`} size="sm" variant="secondary" className={HIT}>
+          <ButtonLink href={tailorHref(below.jobId, base)} size="sm" variant="secondary" className={HIT}>
             Tailor anyway
           </ButtonLink>
         </div>
@@ -777,15 +779,19 @@ function AskBlock({ label, req, show }: { label: string; req: Omit<SuggestionReq
 }
 
 function AddSection() {
-  const { doc, commit, setOpenItems, openItems } = useWs();
+  const { doc, commit, setOpenItems, openItems, openLeft } = useWs();
   const [title, setTitle] = useState<string | null>(null);
   const full = doc.sections.length >= MAX_SECTIONS;
   if (title === null)
     return (
-      <div className="px-4 pt-4">
+      <div className="flex flex-wrap items-center gap-x-1 px-4 pt-4">
         <Button size="sm" variant="ghost" className={cn(HIT, "-ml-2")} disabled={full} onClick={() => setTitle("")}>
           <Plus size={16} weight="light" aria-hidden />
           {full ? "Twelve sections is the most a resume holds" : "Add section"}
+        </Button>
+        <Button size="sm" variant="ghost" className={HIT} onClick={() => openLeft("layout")}>
+          <ArrowsDownUp size={16} weight="light" aria-hidden />
+          Reorder and rename
         </Button>
       </div>
     );

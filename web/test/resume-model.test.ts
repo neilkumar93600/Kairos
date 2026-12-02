@@ -65,13 +65,14 @@ describe("resume check", () => {
     expect(by.verbs.targets.map((t) => t.lineId)).toEqual(["l1", "l2", "l3"]); // "Built" three times
     expect(by.empty.targets.map((t) => t.sectionId)).toEqual(["s-cert"]); // hidden Skills is not flagged
     expect(by.dates.targets.map((t) => t.entryId)).toEqual(["e1"]);
-    expect(a.score).toBe(14); // 1 of 7
+    expect(by.metrics.targets.map((t) => t.lineId)).toEqual(["l1", "l3"]); // fact texts "f1" and "f3" hold a digit the lines drop
+    expect(a.score).toBe(13); // 1 of 8
   });
 
   it("leaves checks it cannot run yet out of the score", () => {
     const r = resumeCheck(doc(), null, null);
-    expect(r.checks.filter((c) => c.status === "pending").map((c) => c.id)).toEqual(["cited", "page", "length"]);
-    expect(r.basis).toBe("0 of 4 checks pass, 3 still measuring");
+    expect(r.checks.filter((c) => c.status === "pending").map((c) => c.id)).toEqual(["cited", "page", "length", "metrics"]);
+    expect(r.basis).toBe("0 of 4 checks pass, 4 still measuring");
   });
 
   it("gives an empty page no score instead of passing checks that inspected nothing", () => {
@@ -79,7 +80,7 @@ describe("resume check", () => {
     d.sections[0].entries = [];
     const r = resumeCheck(d, facts, { pages: 1, longLineIds: [] });
     expect(r.score).toBeNull();
-    expect(r.checks.filter((c) => c.status === "none").map((c) => c.id)).toEqual(["cited", "length", "verbs"]);
+    expect(r.checks.filter((c) => c.status === "none").map((c) => c.id)).toEqual(["cited", "length", "verbs", "metrics"]);
   });
 });
 
