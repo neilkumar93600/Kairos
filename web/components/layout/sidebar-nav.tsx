@@ -45,14 +45,30 @@ const GROUPS: { label: string; size: number }[] = [
   { label: "Account", size: 2 },
 ];
 
+/** Every page, grouped: the Cmd K jumper lists them all. */
 export const NAV_GROUPS = GROUPS.map((g, i) => {
   const start = GROUPS.slice(0, i).reduce((n, x) => n + x.size, 0);
   return { label: g.label, items: siteConfig.dashboardNav.slice(start, start + g.size) as NavItem[] };
 });
 
+/** Pages the settings hub opens (T-014): out of the sidebar, and they mark Settings as the current section. */
+export const SETTINGS_PAGES = ["/profile", "/preferences", "/billing"];
+
+const byHref = (href: string) => siteConfig.dashboardNav.find((n) => n.href === href) as NavItem;
+
+/**
+ * The sidebar and the phone menu (T-014): the work pages, then Resume and Settings. Resume stays here as well as in
+ * the hub because it is a workspace used from matches day to day (tailoring, the builder), not a setting.
+ */
+export const SIDEBAR_GROUPS = [NAV_GROUPS[0], { label: "You", items: ["/resume", "/settings"].map(byHref) }];
+
 export function isActive(pathname: string | null, href: string) {
   return pathname !== null && (pathname === href || pathname.startsWith(`${href}/`));
 }
+
+/** Sidebar highlight: Settings also stays marked on the pages its hub opens. */
+export const isSectionActive = (pathname: string | null, href: string) =>
+  isActive(pathname, href) || (href === "/settings" && SETTINGS_PAGES.some((p) => isActive(pathname, p)));
 
 /** href to a count and its spoken form ("3 drafts waiting"). Missing while loading, on error and at zero. */
 export type NavCounts = Partial<Record<string, { n: number; label: string }>>;
@@ -100,7 +116,7 @@ export function NavList({
 }) {
   return (
     <nav className={cn("flex flex-col gap-4", className)} aria-label="Dashboard">
-      {NAV_GROUPS.map((group, gi) => (
+      {SIDEBAR_GROUPS.map((group, gi) => (
         <div key={group.label} className="flex flex-col gap-2">
           {collapsed ? (
             gi > 0 ? <hr className="mx-2 border-line" /> : null
@@ -110,7 +126,7 @@ export function NavList({
           <ul className="flex flex-col gap-1">
             {group.items.map((item) => {
               const IconComponent = NAV_ICONS[item.icon];
-              const active = isActive(pathname, item.href);
+              const active = isSectionActive(pathname, item.href);
               const c = counts[item.href];
               const link = (
                 <Link

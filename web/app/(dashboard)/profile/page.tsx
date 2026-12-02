@@ -3,6 +3,7 @@ import { AddResume } from "@/components/dashboard/profile/add-resume";
 import { ContactDetails } from "@/components/dashboard/profile/contact-details";
 import { FactList } from "@/components/dashboard/profile/fact-list";
 import { ProfileHeader } from "@/components/dashboard/profile/profile-header";
+import { BackToSettings } from "@/components/dashboard/settings/back-link";
 import { ButtonLink } from "@/components/shared/button";
 import { Panel } from "@/components/shared/panel";
 
@@ -12,7 +13,10 @@ export const metadata: Metadata = { title: "Profile" };
 export default function ProfilePage() {
   return (
     <div className="flex flex-col gap-6">
-      <ProfileHeader />
+      <div>
+        <BackToSettings />
+        <ProfileHeader />
+      </div>
       <ContactDetails />
       <FactList
         emptyAction={
