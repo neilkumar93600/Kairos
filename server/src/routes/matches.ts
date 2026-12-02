@@ -1,8 +1,9 @@
 import { Router } from "express";
-import { and, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client";
-import { applications, companies, jobs, matches, profiles } from "../db/schema";
+import { applications, companies, facts, jobs, matches, profiles } from "../db/schema";
+import { userDailyUsage } from "../db/schema/platform";
 import { asActor } from "../lib/actor";
 import { HttpError, notFound } from "../lib/errors";
 import { keysetBefore, pageParams, slicePage, tsKey } from "../lib/pagination";
@@ -10,12 +11,17 @@ import { currentUser } from "../middleware/require-auth";
 import { parseParam } from "../middleware/validate";
 import { enqueue, fairPriority } from "../jobs/queues";
 import { recordEvent } from "../services/events";
+import { dailyScoringCap } from "../services/prefilter";
+import { planFor } from "../services/submissions";
 
 /** The fit-gated feed. Mounted at /api/matches. */
 export const matchesRouter = Router();
 
 matchesRouter.get("/", async (req, res) => {
   const { limit, after } = pageParams(req.query, 100, "matches", ["int", "ts"]);
+  // T-017.1: ?include=below_bar adds the caller's scored jobs under their bar, to browse only (POST /:id/queue still
+  // refuses them, INV-1). Any other value, or none, is the frozen feed.
+  const statuses: ("new" | "below_bar")[] = req.query.include === "below_bar" ? ["new", "below_bar"] : ["new"];
   const rows = await db()
     .select({
       id: matches.id,
@@ -38,7 +44,7 @@ matchesRouter.get("/", async (req, res) => {
     .where(
       and(
         eq(matches.userId, currentUser(req).id),
-        eq(matches.status, "new"),
+        inArray(matches.status, statuses),
         isNull(jobs.closedAt),
         // The feed is scored matches only (a new match always has a score), so the sort key is never null in a cursor.
         isNotNull(matches.score),
@@ -50,6 +56,38 @@ matchesRouter.get("/", async (req, res) => {
     .limit(limit + 1);
   const page = slicePage(rows, limit, "matches", (r) => [r.score!, r.cursorTs], (r) => r.id);
   res.json({ matches: page.rows.map(({ cursorTs: _, ...row }) => row), nextCursor: page.nextCursor });
+});
+
+/**
+ * Why the feed may be empty (T-017.1), in numbers: jobs scored today (the UTC day the scoring cap counts), the best score
+ * under the bar, the bar, whether today's cap is spent, and facts waiting to be confirmed. Aggregates of the caller's own
+ * rows only (INV-11). The cap is the plan's, from plans.ts through dailyScoringCap (INV-10).
+ */
+matchesRouter.get("/summary", async (req, res) => {
+  const me = currentUser(req);
+  const day = new Date().toISOString().slice(0, 10);
+  const [[today], [usage], [profile], [waiting], plan] = await Promise.all([
+    db()
+      .select({
+        scored: sql<number>`count(*)::int`,
+        best: sql<number | null>`max(${matches.score}) filter (where ${matches.status} = 'below_bar')`,
+      })
+      .from(matches)
+      .where(and(eq(matches.userId, me.id), gte(matches.scoredAt, new Date(`${day}T00:00:00Z`)))),
+    db().select({ scored: userDailyUsage.scored }).from(userDailyUsage).where(and(eq(userDailyUsage.userId, me.id), eq(userDailyUsage.day, day))),
+    db().select({ preferences: profiles.preferences }).from(profiles).where(eq(profiles.userId, me.id)),
+    db().select({ n: sql<number>`count(*)::int` }).from(facts).where(and(eq(facts.userId, me.id), eq(facts.confirmed, false))),
+    planFor(db(), me.id),
+  ]);
+  const dailyCap = dailyScoringCap(plan);
+  res.json({
+    scoredToday: today?.scored ?? 0,
+    bestBelowBar: today?.best ?? null,
+    fitBar: profile?.preferences?.fitThreshold ?? null,
+    dailyCap,
+    capReached: (usage?.scored ?? 0) >= dailyCap,
+    factsWaiting: waiting?.n ?? 0,
+  });
 });
 
 // Skip and queue are the user's decisions: matches_status_guard admits them only from the user actor (02-database 8.3).

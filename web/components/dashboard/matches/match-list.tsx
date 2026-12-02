@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { CaretDown, ListBullets, MagnifyingGlass, Plus, SlidersHorizontal, SquaresFour, X } from "@phosphor-icons/react";
-import { useMatchActions, useMatches, useSavedJobIds, type Match } from "@/hooks/use-matches";
+import { useMatchActions, useMatches, useMatchesSummary, useSavedJobIds, type Match } from "@/hooks/use-matches";
 import { useProfile } from "@/hooks/use-profile";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -20,7 +20,8 @@ import { apiMessage, inlineLink } from "../queue/send-controls";
 import { JobDrawer } from "./job-drawer";
 import { JobUrlImport } from "./job-url-import";
 import { MatchCard, type CardAction } from "./match-card";
-import { FILTER_KEYS, FILTER_LABEL, feedOf, NO_FILTERS, optionsFor, passes, searchHit, SORTS, sortFeed, type FilterKey, type FilterOption, type Filters } from "./jobs-feed";
+import { actionable, belowBarOf, FILTER_KEYS, FILTER_LABEL, feedOf, NO_FILTERS, optionsFor, passes, searchHit, SORTS, sortFeed, type FilterKey, type FilterOption, type Filters } from "./jobs-feed";
+import { ScoredToday, scoredTodayText } from "./scored-today";
 
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink";
 const chip = `inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-pill border px-4 text-sm font-medium whitespace-nowrap transition-colors duration-300 ease-out ${ring}`;
@@ -66,7 +67,9 @@ export function MatchList() {
 type Notice = { kind: CardAction; match: Match; refusal?: string | null };
 
 function Matches() {
-  const { data, isLoading, error, refetch } = useMatches();
+  const { data, isLoading, error, refetch } = useMatches({ belowBar: true });
+  const summary = useMatchesSummary();
+  const fitBar = useProfile().data?.preferences?.fitThreshold ?? summary.data?.fitBar ?? null;
   const saved = useSavedJobIds();
   const { queue, skip, save } = useMatchActions();
   const [get, set] = useSearchState();
@@ -78,7 +81,11 @@ function Matches() {
 
   if (isLoading) return <MatchListSkeleton />;
 
+  // Above the bar first, as the server orders them, then the jobs under it to browse (T-017.1). Filters, search and
+  // Saved cover both; only the first group can be prepared (feedOf is the INV-1 fence, MatchCard enforces it too).
   const feed = feedOf(data ?? []);
+  const pool = [...feed, ...belowBarOf(data ?? [])];
+  const today = feed.length === 0 ? scoredTodayText(summary.data) : null;
   const savedIds = saved.data ?? new Set<string>();
   // Saved shows only when the tracker answered; Passed has no list endpoint yet, so it is not offered (T-012 FOUND).
   const tab = saved.isSuccess && get("tab") === "saved" ? "saved" : "all";
@@ -86,15 +93,17 @@ function Matches() {
   const view = get("view") === "list" ? "list" : "grid";
   // A URL value the feed has no option for reads as "all", so a stale link never hides everything.
   const filters = Object.fromEntries(
-    FILTER_KEYS.map((k) => [k, optionsFor(k, feed, NO_FILTERS).some((o) => o.value === get(k)) ? get(k) : "all"]),
+    FILTER_KEYS.map((k) => [k, optionsFor(k, pool, NO_FILTERS).some((o) => o.value === get(k)) ? get(k) : "all"]),
   ) as Filters;
-  const options = Object.fromEntries(FILTER_KEYS.map((k) => [k, optionsFor(k, feed, filters)])) as Record<FilterKey, FilterOption[]>;
+  const options = Object.fromEntries(FILTER_KEYS.map((k) => [k, optionsFor(k, pool, filters)])) as Record<FilterKey, FilterOption[]>;
   const isLink = /^https?:\/\//i.test(q.trim());
-  const inTab = tab === "saved" ? feed.filter((m) => savedIds.has(m.job.id)) : feed;
+  const inTab = tab === "saved" ? pool.filter((m) => savedIds.has(m.job.id)) : pool;
   const shown = sortFeed(
     inTab.filter((m) => passes(m, filters) && (isLink || searchHit(m, q))),
     sort,
   );
+  const above = shown.filter(actionable);
+  const under = shown.filter((m) => !actionable(m));
   const active = FILTER_KEYS.filter((k) => filters[k] !== "all");
   const narrowed = active.length > 0 || (!isLink && q.trim() !== "");
   const clearFilters = () => {
@@ -113,9 +122,28 @@ function Matches() {
         : save.isError && save.variables === id
           ? apiMessage(save.error, "Could not save this job. Try again.")
           : null;
-  const prepare = (m: Match) => queue.mutate(m.id, { onSuccess: (r) => setNotice({ kind: "prepare", match: m, refusal: queueRefusal(r, m.company.name) }) });
-  const pass = (m: Match) => skip.mutate(m.id, { onSuccess: () => setNotice({ kind: "pass", match: m }) });
-  const open = feed.find((m) => m.id === openId) ?? null;
+  // A below_bar job has no Prepare or Pass control; refuse here too, so no path can queue one (INV-1).
+  const prepare = (m: Match) => actionable(m) && queue.mutate(m.id, { onSuccess: (r) => setNotice({ kind: "prepare", match: m, refusal: queueRefusal(r, m.company.name) }) });
+  const pass = (m: Match) => actionable(m) && skip.mutate(m.id, { onSuccess: () => setNotice({ kind: "pass", match: m }) });
+  const open = pool.find((m) => m.id === openId) ?? null;
+  const cards = (list: Match[]) => (
+    <ul className={cn("grid grid-cols-1 gap-4", view === "grid" && "xl:grid-cols-2")}>
+      {list.map((m) => (
+        <MatchCard
+          key={m.id}
+          match={m}
+          saved={savedIds.has(m.job.id)}
+          busy={busy}
+          pending={pendingFor(m.id)}
+          error={errorFor(m.id)}
+          onPrepare={() => prepare(m)}
+          onPass={() => pass(m)}
+          onSave={() => save.mutate(m.id, { onSuccess: () => setNotice({ kind: "save", match: m }) })}
+          onDetails={() => setOpenId(m.id)}
+        />
+      ))}
+    </ul>
+  );
 
   const search = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,8 +157,8 @@ function Matches() {
         {saved.isSuccess ? (
           <div role="group" aria-label="Show" className="glass-panel flex shrink-0 gap-1 self-start rounded-pill p-1">
             {[
-              { value: "all", label: "Matches", n: feed.length },
-              { value: "saved", label: "Saved", n: feed.filter((m) => savedIds.has(m.job.id)).length },
+              { value: "all", label: "Matches", n: pool.length },
+              { value: "saved", label: "Saved", n: pool.filter((m) => savedIds.has(m.job.id)).length },
             ].map((t) => (
               <button
                 key={t.value}
@@ -185,7 +213,7 @@ function Matches() {
       ) : (
         <>
           {/* Filter chips, sort and view */}
-          {feed.length ? (
+          {pool.length ? (
             <div className="flex flex-wrap items-center gap-2">
               <div role="group" aria-label="Filter matches" className="flex flex-wrap items-center gap-2">
                 {FILTER_KEYS.filter((k) => options[k].length > (k === "visa" ? 0 : 1) || filters[k] !== "all").map((k) =>
@@ -242,29 +270,29 @@ function Matches() {
 
           <div className="grid items-start gap-6">
             <div className="flex min-w-0 flex-col gap-4">
+              {/* Nothing above the bar: what today's scoring did, with the two ways out (T-017.1). */}
+              {today && tab === "all" ? <ScoredToday text={today} /> : null}
               {shown.length ? (
                 <>
-                  <h2 className="sr-only">{tab === "saved" ? "Saved jobs" : "Matches"}</h2>
                   <p className="text-sm text-faint" aria-live="polite">
                     {shown.length} {shown.length === 1 ? "job" : "jobs"}
                     {sort === "best" ? ", best fit first" : ", newest first"}
                   </p>
-                  <ul className={cn("grid grid-cols-1 gap-4", view === "grid" && "xl:grid-cols-2")}>
-                    {shown.map((m) => (
-                      <MatchCard
-                        key={m.id}
-                        match={m}
-                        saved={savedIds.has(m.job.id)}
-                        busy={busy}
-                        pending={pendingFor(m.id)}
-                        error={errorFor(m.id)}
-                        onPrepare={() => prepare(m)}
-                        onPass={() => pass(m)}
-                        onSave={() => save.mutate(m.id, { onSuccess: () => setNotice({ kind: "save", match: m }) })}
-                        onDetails={() => setOpenId(m.id)}
-                      />
-                    ))}
-                  </ul>
+                  {above.length ? (
+                    <>
+                      <h2 className="sr-only">{tab === "saved" ? "Saved jobs" : "Matches"}</h2>
+                      {cards(above)}
+                    </>
+                  ) : null}
+                  {under.length ? (
+                    <>
+                      <h2 className={cn("flex items-center gap-3 text-sm font-medium text-faint", above.length && "pt-4")}>
+                        {fitBar !== null ? `Under your fit bar of ${fitBar}` : "Under your fit bar"}
+                        <span aria-hidden className="h-px flex-1 bg-line" />
+                      </h2>
+                      {cards(under)}
+                    </>
+                  ) : null}
                 </>
               ) : narrowed && inTab.length ? (
                 <div className="glass-panel flex flex-col items-start gap-2 rounded-card p-6">
@@ -275,7 +303,7 @@ function Matches() {
                 </div>
               ) : tab === "saved" ? (
                 <EmptyState title={<>Nothing <EmptyEm>saved</EmptyEm> yet</>} body="Save a match to keep it here while you decide. Saved jobs stay in your matches too." />
-              ) : (
+              ) : today ? null : (
                 <EmptyState
                   icon={GateArt}
                   large

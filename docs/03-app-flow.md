@@ -29,7 +29,7 @@ Route groups in `web/app/` do not change URLs; they group layouts and access rul
 | `/reset-password?email=` | (auth) | Code + new password | Better Auth email OTP |
 | `/onboarding` | (dashboard) | Resume, confirm facts, fit rules | `/api/me`, `/api/profile`, `/api/profile/facts` |
 | `/dashboard` | (dashboard) | Credits, matches, drafts, submitted | `/api/me`, `/api/matches`, `/api/applications` |
-| `/matches` | (dashboard) | Fit-gated feed | `/api/matches` |
+| `/matches` | (dashboard) | Fit-gated feed, then jobs under the fit bar to browse only | `/api/matches?include=below_bar`, `/api/matches/summary` |
 | `/queue` | (dashboard) | Drafts to approve | `/api/applications?status=draft` |
 | `/applications` | (dashboard) | Every application with status | `/api/applications` |
 | `/applications/[id]` | (dashboard) | Edit a draft or view its receipt | `/api/applications/:id` |
@@ -49,6 +49,7 @@ Route groups in `web/app/` do not change URLs; they group layouts and access rul
 - **Review mode**: in the side panel, Review opens the filled form in front and stops. The user presses the employer's submit button; when the board shows its confirmation, the extension records the submission.
 - **Cloud send (Pro, Max)**: approve for the cloud applier; the applier submits and the receipt appears without the browser open.
 - **Skip**: on `/matches`, Skip removes the match from the feed.
+- **Under the bar** (T-017.1, CEO call under the founder's delegation, 2026-12-02): after the matches that cleared the fit bar, `/matches` lists the user's scored jobs under it, best score first, below a divider "Under your fit bar of N". Each card shows the score, title, company and location with Save and Details and the label "Under your bar". They are browse-only: no Prepare, no Pass, and the server still refuses to queue one (INV-1). When nothing cleared the bar, a line above the list says what today's scoring did ("Kairos scored 20 jobs today. The best was 72, under your fit bar of 85."), with Confirm your facts (`/profile`, with the count waiting) and Change fit bar (`/preferences`), and "More jobs are scored after 00:00 UTC." once the plan's daily scoring cap is spent. The Overview Search status card says the same.
 - **Withdraw**: a draft or approved application can be withdrawn before it is sent.
 - **Upgrade**: `/billing` → plan button → Stripe Checkout → back to `/billing?checkout=success`.
 - **Cancel or pause**: `/billing` → Change, pause or cancel → Stripe portal.
@@ -83,7 +84,7 @@ Route groups in `web/app/` do not change URLs; they group layouts and access rul
 
 | Screen | Empty state | Blocked state |
 | --- | --- | --- |
-| `/matches` | "No matches yet" + Adjust preferences | none |
+| `/matches` | Nothing scored today: "We are still collecting jobs" + Review your rules. Scored but none above the bar: today's numbers + Confirm your facts + Change fit bar, then the browse-only jobs under the bar | none |
 | `/queue` | "Your queue is empty" | Approve: 402 credits, 403 cloud plan |
 | `/applications` | "No applications yet" | none |
 | `/inbox` | "No replies yet" + forwarding setup pointer | none |

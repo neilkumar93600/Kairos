@@ -12,7 +12,7 @@ import { ErrorNote } from "../../shared/error-note";
 import { Skeleton } from "../../shared/skeleton";
 import { StatusWord, type StatusTone } from "../../shared/status";
 import { boardLabel, FitRing, type CardAction } from "./match-card";
-import { levelLabel, payLabel, workLabel } from "./jobs-feed";
+import { actionable, levelLabel, payLabel, workLabel } from "./jobs-feed";
 
 const REQ: Record<JobFit["requirements"][number]["status"], { label: string; tone: StatusTone }> = {
   covered: { label: "In your confirmed facts", tone: "positive" },
@@ -97,7 +97,7 @@ function Body({ match, busy, pending, error, onPrepare, onPass }: { match: Match
             ))}
         </dl>
 
-        <Section title="Why it fits">
+        <Section title={actionable(match) ? "Why it fits" : "How it scored"}>
           <ul className="flex flex-col gap-1.5">
             {match.reasons.map((r, i) => (
               <li key={i} className="flex gap-2 text-sm leading-5 text-body">
@@ -174,12 +174,19 @@ function Body({ match, busy, pending, error, onPrepare, onPass }: { match: Match
           <ArrowUpRight aria-hidden size={16} weight="light" className="text-icon" />
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
-        <Button variant="ghost" onClick={onPass} disabled={busy}>
-          {pending === "pass" ? "Passing…" : "Not interested"}
-        </Button>
-        <Button type="button" onClick={onPrepare} disabled={busy} className="ml-auto max-sm:w-full">
-          {pending === "prepare" ? "Preparing…" : "Prepare application"}
-        </Button>
+        {/* Under the bar (T-017.1): browse only, no Pass or Prepare (INV-1). */}
+        {actionable(match) ? (
+          <>
+            <Button variant="ghost" onClick={onPass} disabled={busy}>
+              {pending === "pass" ? "Passing…" : "Not interested"}
+            </Button>
+            <Button type="button" onClick={onPrepare} disabled={busy} className="ml-auto max-sm:w-full">
+              {pending === "prepare" ? "Preparing…" : "Prepare application"}
+            </Button>
+          </>
+        ) : (
+          <span className="ml-auto text-sm text-faint">Under your bar</span>
+        )}
       </footer>
     </>
   );
