@@ -1,9 +1,9 @@
 # Takedown: a job board or employer asks us to stop
 
-Public page: `/bot` (the User-Agent links to it). Mailbox: `bot@kairos.app` (set once as `BOT_CONTACT_EMAIL` in `web/lib/site.ts`).
+Public page: `/bot` (the User-Agent links to it). Mailbox: not yet named by the founder (placeholder until then; set once as `BOT_CONTACT_EMAIL` in `web/lib/site.ts`; the page shows "contact address coming soon" while it is null).
 
 ## Who
-- **Founder (owner of the mailbox):** reads `bot@kairos.app` at least every business day; makes the call on anything unclear.
+- **Founder (owner of the mailbox):** reads the takedown inbox, once named, at least every business day; makes the call on anything unclear.
 - **ats-integration-engineer:** adds the board to the blocklist and removes stored postings.
 - **General counsel / platform-terms-counsel:** consulted if the sender claims legal grounds or the request is not a plain "stop".
 
