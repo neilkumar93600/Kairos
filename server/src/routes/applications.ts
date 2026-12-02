@@ -3,7 +3,7 @@ import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { APPLICATION_STATUSES, approveApplicationsSchema, draftRequestSchema, getPlan, resendRequestSchema, updateApplicationSchema } from "@auto-career/shared";
 import { db } from "../db/client";
-import { applications, companies, facts, inboundEmails, jobs, savedAnswers, trackerItems, type ApplicationStage } from "../db/schema";
+import { applications, companies, facts, inboundEmails, jobs, matches, savedAnswers, trackerItems, type ApplicationStage } from "../db/schema";
 import { asActor } from "../lib/actor";
 import { HttpError, notFound } from "../lib/errors";
 import { keysetBefore, pageParams, slicePage, tsKey } from "../lib/pagination";
@@ -27,6 +27,12 @@ export const applicationsRouter = Router();
 
 const listQuery = z.object({ status: z.enum(APPLICATION_STATUSES).optional() });
 
+/** A queued match leaves GET /matches, so the review queue reads its score and reasons here. No match, or unscored, is null. */
+export function toListRow<T extends { cursorTs: string; matchScore: number | null; matchReasons: string[] | null }>(r: T) {
+  const { cursorTs: _c, matchScore, matchReasons, ...row } = r;
+  return { ...row, fit: matchScore === null ? null : { score: matchScore, reasons: matchReasons ?? [] } };
+}
+
 applicationsRouter.get("/", async (req, res) => {
   const { status } = parseParam(listQuery, req.query);
   const { limit, after } = pageParams(req.query, 200, "applications", ["ts"]);
@@ -43,10 +49,14 @@ applicationsRouter.get("/", async (req, res) => {
       cursorTs: tsKey(applications.updatedAt),
       job: { id: jobs.id, title: jobs.title, location: jobs.location, applyUrl: jobs.applyUrl },
       company: { name: companies.name, ats: companies.ats },
+      matchScore: matches.score,
+      matchReasons: matches.reasons,
     })
     .from(applications)
     .innerJoin(jobs, eq(jobs.id, applications.jobId))
     .innerJoin(companies, eq(companies.id, jobs.companyId))
+    // The match joins by (user, job) with the session user in the ON clause, so another user's match can never attach (INV-11).
+    .leftJoin(matches, and(eq(matches.jobId, applications.jobId), eq(matches.userId, me.id)))
     .where(
       and(
         eq(applications.userId, me.id),
@@ -57,7 +67,7 @@ applicationsRouter.get("/", async (req, res) => {
     .orderBy(desc(applications.updatedAt), desc(applications.id))
     .limit(limit + 1);
   const page = slicePage(rows, limit, "applications", (r) => [r.cursorTs], (r) => r.id);
-  res.json({ applications: page.rows.map(({ cursorTs: _, ...row }) => row), nextCursor: page.nextCursor });
+  res.json({ applications: page.rows.map(toListRow), nextCursor: page.nextCursor });
 });
 
 applicationsRouter.get("/:id", async (req, res) => {
