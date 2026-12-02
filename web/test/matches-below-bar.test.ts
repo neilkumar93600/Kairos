@@ -20,10 +20,23 @@ vi.mock("@/hooks/use-matches", () => ({
 }));
 vi.mock("@/hooks/use-profile", () => ({ useProfile: () => ({ data: { preferences: state.prefs ?? null } }) }));
 vi.mock("@/hooks/use-jobs", () => ({ useJobFit: () => ({ isLoading: true }) }));
+// The sheet portals, which server rendering drops: render an open sheet inline so the drawer's controls can be read.
+vi.mock("@/components/ui/sheet", async () => {
+  const { createElement, Fragment } = await import("react");
+  const pass = ({ children }: { children?: React.ReactNode }) => createElement(Fragment, null, children);
+  return {
+    Sheet: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? createElement(Fragment, null, children) : null),
+    SheetContent: pass,
+    SheetTitle: pass,
+    SheetDescription: pass,
+    SheetClose: ({ children }: { children?: React.ReactNode }) => createElement("button", null, children),
+  };
+});
 
 import { MatchList } from "@/components/dashboard/matches/match-list";
 import { MatchCard } from "@/components/dashboard/matches/match-card";
-import { belowBarOf, feedOf } from "@/components/dashboard/matches/jobs-feed";
+import { JobDrawer } from "@/components/dashboard/matches/job-drawer";
+import { belowBarOf, feedOf, feedSections } from "@/components/dashboard/matches/jobs-feed";
 import { scoredTodayText } from "@/components/dashboard/matches/scored-today";
 
 const m = (id: string, status: string, score: number | null): Match => ({
@@ -113,5 +126,46 @@ describe("scoredTodayText", () => {
   });
   it("never says a best score is under a bar it is not under", () => {
     expect(scoredTodayText(summary({ bestBelowBar: 80, fitBar: 75 }))!.headline).toBe("Kairos scored 20 jobs today.");
+  });
+});
+
+describe("feedSections (composable for T-017.2.5)", () => {
+  it("puts the actionable feed first, then the jobs under the bar, and drops empty ones", () => {
+    const rows = [m("a", "new", 90), m("b", "below_bar", 72), m("d", "skipped", 60)];
+    expect(feedSections(rows, 85).map((s) => [s.id, s.heading, s.matches.map((x) => x.id)])).toEqual([
+      ["fit", null, ["a"]],
+      ["below", "Under your fit bar of 85", ["b"]],
+    ]);
+    expect(feedSections([m("b", "below_bar", 72)], null).map((s) => s.heading)).toEqual(["Under your fit bar"]);
+    expect(feedSections([], 85)).toEqual([]);
+  });
+
+  it("renders an extra section passed in, under the scored ones, in place of the empty states", () => {
+    state.matches = [m("b", "below_bar", 72)];
+    const html = renderToStaticMarkup(h(MatchList, { after: h("section", { id: "unscored" }, "Ranked jobs") }));
+    expect(html.indexOf("Engineer b")).toBeLessThan(html.indexOf('id="unscored"'));
+    state.matches = [];
+    const empty = renderToStaticMarkup(h(MatchList, { after: h("section", { id: "unscored" }, "Ranked jobs") }));
+    expect(empty).toContain('id="unscored"');
+    expect(empty).not.toContain("collecting jobs");
+  });
+});
+
+describe("job drawer from a below-bar card (CEO ruling T-017.1)", () => {
+  const drawer = (match: Match) =>
+    renderToStaticMarkup(h(JobDrawer, { match, onClose: () => {}, busy: false, pending: null, error: null, onPrepare: mutate, onPass: mutate }));
+
+  it("offers no Prepare, Tailor or Not interested for a below_bar job, only the posting link", () => {
+    const html = drawer(m("b", "below_bar", 72));
+    expect(html).toContain("Engineer b");
+    expect(html).toContain("View original posting");
+    expect(html).toContain("Under your bar");
+    expect(html).not.toMatch(PREPARE);
+    expect(html).not.toMatch(/tailor/i);
+    expect(html).not.toContain("Not interested");
+  });
+
+  it("still offers Prepare for a match above the bar", () => {
+    expect(drawer(m("a", "new", 90))).toMatch(PREPARE);
   });
 });

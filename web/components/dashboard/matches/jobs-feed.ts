@@ -16,6 +16,23 @@ export const belowBarOf = (all: Match[]) => all.filter((m) => m.status === "belo
 /** Only a "new" match can be prepared or passed; everything else is browse-only. */
 export const actionable = (m: Match) => m.status === "new";
 
+/** One group of cards on the page; `heading` null means the page's own (screen-reader) heading. */
+export interface FeedSection {
+  id: string;
+  heading: string | null;
+  matches: Match[];
+}
+
+/**
+ * Splits a sorted, filtered list into the page's sections, empty ones dropped: the actionable feed (feedOf), then the
+ * browse-only jobs under the bar (belowBarOf). Rows of any other status are in neither.
+ */
+export const feedSections = (shown: Match[], fitBar: number | null): FeedSection[] =>
+  [
+    { id: "fit", heading: null, matches: feedOf(shown) },
+    { id: "below", heading: fitBar !== null ? `Under your fit bar of ${fitBar}` : "Under your fit bar", matches: belowBarOf(shown) },
+  ].filter((s) => s.matches.length > 0);
+
 export const FILTER_KEYS = ["where", "level", "work", "pay", "visa"] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 export type Filters = Record<FilterKey, string>;

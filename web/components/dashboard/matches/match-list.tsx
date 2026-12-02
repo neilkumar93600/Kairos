@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { CaretDown, ListBullets, MagnifyingGlass, Plus, SlidersHorizontal, SquaresFour, X } from "@phosphor-icons/react";
 import { useMatchActions, useMatches, useMatchesSummary, useSavedJobIds, type Match } from "@/hooks/use-matches";
 import { useProfile } from "@/hooks/use-profile";
@@ -20,7 +20,7 @@ import { apiMessage, inlineLink } from "../queue/send-controls";
 import { JobDrawer } from "./job-drawer";
 import { JobUrlImport } from "./job-url-import";
 import { MatchCard, type CardAction } from "./match-card";
-import { actionable, belowBarOf, FILTER_KEYS, FILTER_LABEL, feedOf, NO_FILTERS, optionsFor, passes, searchHit, SORTS, sortFeed, type FilterKey, type FilterOption, type Filters } from "./jobs-feed";
+import { actionable, belowBarOf, feedSections, FILTER_KEYS, FILTER_LABEL, feedOf, NO_FILTERS, optionsFor, passes, searchHit, SORTS, sortFeed, type FilterKey, type FilterOption, type Filters } from "./jobs-feed";
 import { ScoredToday, scoredTodayText } from "./scored-today";
 
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink";
@@ -56,17 +56,31 @@ function useSearchState() {
   return [get, set] as const;
 }
 
-export function MatchList() {
+/**
+ * The Matches page body. `after` is one more section under the scored ones (T-017.2.5's ranked unscored jobs); pass it
+ * only when it has rows, since it replaces the empty states.
+ */
+export function MatchList({ after }: { after?: ReactNode }) {
   return (
     <Suspense fallback={<MatchListSkeleton />}>
-      <Matches />
+      <Matches after={after} />
     </Suspense>
+  );
+}
+
+/** A section heading as a Deep Ash label running into a hairline. */
+function SectionDivider({ id, first, children }: { id: string; first: boolean; children: ReactNode }) {
+  return (
+    <h2 id={id} className={cn("flex items-center gap-3 text-sm font-medium text-faint", !first && "pt-4")}>
+      {children}
+      <span aria-hidden className="h-px flex-1 bg-line" />
+    </h2>
   );
 }
 
 type Notice = { kind: CardAction; match: Match; refusal?: string | null };
 
-function Matches() {
+function Matches({ after }: { after?: ReactNode }) {
   const { data, isLoading, error, refetch } = useMatches({ belowBar: true });
   const summary = useMatchesSummary();
   const fitBar = useProfile().data?.preferences?.fitThreshold ?? summary.data?.fitBar ?? null;
@@ -102,8 +116,6 @@ function Matches() {
     inTab.filter((m) => passes(m, filters) && (isLink || searchHit(m, q))),
     sort,
   );
-  const above = shown.filter(actionable);
-  const under = shown.filter((m) => !actionable(m));
   const active = FILTER_KEYS.filter((k) => filters[k] !== "all");
   const narrowed = active.length > 0 || (!isLink && q.trim() !== "");
   const clearFilters = () => {
@@ -278,23 +290,25 @@ function Matches() {
                     {shown.length} {shown.length === 1 ? "job" : "jobs"}
                     {sort === "best" ? ", best fit first" : ", newest first"}
                   </p>
-                  {above.length ? (
-                    <>
-                      <h2 className="sr-only">{tab === "saved" ? "Saved jobs" : "Matches"}</h2>
-                      {cards(above)}
-                    </>
-                  ) : null}
-                  {under.length ? (
-                    <>
-                      <h2 className={cn("flex items-center gap-3 text-sm font-medium text-faint", above.length && "pt-4")}>
-                        {fitBar !== null ? `Under your fit bar of ${fitBar}` : "Under your fit bar"}
-                        <span aria-hidden className="h-px flex-1 bg-line" />
-                      </h2>
-                      {cards(under)}
-                    </>
-                  ) : null}
+                  {feedSections(shown, fitBar).map((s, i) => (
+                    <section key={s.id} aria-labelledby={`feed-${s.id}`} className="flex flex-col gap-4">
+                      {s.heading === null ? (
+                        <h2 id={`feed-${s.id}`} className="sr-only">
+                          {tab === "saved" ? "Saved jobs" : "Matches"}
+                        </h2>
+                      ) : (
+                        <SectionDivider id={`feed-${s.id}`} first={i === 0}>
+                          {s.heading}
+                        </SectionDivider>
+                      )}
+                      {cards(s.matches)}
+                    </section>
+                  ))}
                 </>
-              ) : narrowed && inTab.length ? (
+              ) : null}
+              {/* A later section (T-017.2.5: unscored jobs, ranked) comes in through props, under the scored ones. */}
+              {after}
+              {shown.length || after ? null : narrowed && inTab.length ? (
                 <div className="glass-panel flex flex-col items-start gap-2 rounded-card p-6">
                   <p className="text-ink">No jobs match this search and these filters.</p>
                   <button type="button" onClick={clearFilters} className={`min-h-11 cursor-pointer rounded-pill px-1 text-sm text-ink underline underline-offset-4 ${ring}`}>
