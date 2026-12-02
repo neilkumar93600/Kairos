@@ -99,7 +99,8 @@ export function SubmittedChart({ submittedAt }: { submittedAt: (string | null)[]
   const week = data.slice(-7).reduce((n, d) => n + d.count, 0);
   const peak = data.reduce((a, d) => (d.count > a.count ? d : a), data[0]);
   const showTile = week > 0 && !stored && !closed;
-  // Headroom while the tile shows: every point stays in the lower half, the tile sits in the upper half.
+  // Headroom while the tile shows: every point stays in the lower half, the tile sits in the upper half. ponytail: kept
+  // below 640 too, where the tile sits under the chart; a media query in JS is not worth the taller line on phones.
   const top = Math.max(2, showTile ? peak.count * 2 : peak.count);
 
   const close = () => {
@@ -161,7 +162,8 @@ export function SubmittedChart({ submittedAt }: { submittedAt: (string | null)[]
             </ChartContainer>
 
             {showTile ? (
-              <div className="absolute top-0 right-0 flex items-start gap-1 rounded-card border border-(--glass-edge) bg-surface/90 py-3 pr-1 pl-4 shadow-(--sh-glass)">
+              // Below 640 it sits under the chart: at 375 it covered half the line (T-016 #9).
+              <div className="mt-3 flex items-start justify-between gap-1 rounded-card sm:absolute sm:top-0 sm:right-0 sm:mt-0 sm:justify-start border border-(--glass-edge) bg-surface/90 py-3 pr-1 pl-4 shadow-(--sh-glass)">
                 <Link
                   href="/applications"
                   className="group flex flex-col gap-1.5 rounded-input py-1 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink"
