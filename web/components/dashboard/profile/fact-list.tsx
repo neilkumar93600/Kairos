@@ -104,8 +104,10 @@ export function FactList({ emptyAction }: { emptyAction?: ReactNode }) {
 
   return (
     <Panel
+      id="facts"
       flush
       title="Facts"
+      className="scroll-mt-8 lg:scroll-mt-[calc(var(--app-header-h)+1rem)]"
       description={
         data.length
           ? `${data.length - unconfirmed.length} of ${data.length} confirmed. Tailored lines can only cite confirmed facts.`
@@ -174,7 +176,7 @@ export function FactList({ emptyAction }: { emptyAction?: ReactNode }) {
               flat
               icon={ListChecks}
               title={<>No <EmptyEm>facts</EmptyEm> yet</>}
-              body="Paste your resume and Kairos reads it into short facts for you to check. You can also type a fact yourself."
+              body="Upload your resume and Kairos reads it into short facts for you to check. You can also type a fact yourself."
               action={
                 <>
                   {emptyAction}

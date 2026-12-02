@@ -1,0 +1,65 @@
+"use client";
+
+import Link from "next/link";
+import { CaretRight } from "@phosphor-icons/react";
+import type { Match } from "@/hooks/use-matches";
+import { JobsRail } from "../matches/jobs-rail";
+import { FitRing } from "../matches/match-card";
+import { Skeleton } from "../../shared/skeleton";
+
+const TOP = 4;
+
+/** New matches, best fit first; unscored ones last. */
+export const topMatches = (matches: Match[], n = TOP) =>
+  matches.filter((m) => m.status === "new").sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, n);
+
+/** The overview's right rail from xl (T-013): where prepared applications stand (the jobs page's rail) and the best new matches. */
+export function OverviewRail({ matches, error }: { matches: Match[] | undefined; error: unknown }) {
+  const top = matches ? topMatches(matches) : [];
+  return (
+    <div className="flex flex-col gap-6">
+      <JobsRail />
+      <section aria-labelledby="top-matches" className="glass-panel flex flex-col rounded-card p-2">
+        <Link
+          href="/matches"
+          className="group flex items-center justify-between gap-3 rounded-input p-3 transition-colors duration-300 ease-out hover:bg-sunk/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink"
+        >
+          <h2 id="top-matches" className="text-sm font-medium text-ink">
+            Top matches
+          </h2>
+          <span className="flex items-center gap-1 text-sm text-faint">
+            See all
+            <CaretRight aria-hidden size={14} weight="light" className="text-icon" />
+          </span>
+        </Link>
+        {error ? (
+          <p className="px-3 pb-3 text-sm text-body">Could not load matches.</p>
+        ) : !matches ? (
+          <div className="flex flex-col gap-2 px-3 pb-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : top.length === 0 ? (
+          <p className="px-3 pb-3 text-sm text-faint">New jobs that pass your fit bar show up here, best fit first.</p>
+        ) : (
+          <ul>
+            {top.map((m) => (
+              <li key={m.id} className="border-t border-line">
+                <Link
+                  href="/matches"
+                  className="flex items-center gap-3 rounded-input p-3 transition-colors duration-300 ease-out hover:bg-sunk/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink"
+                >
+                  {m.score !== null ? <FitRing score={m.score} size={40} /> : null}
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-sm text-ink">{m.job.title}</span>
+                    <span className="truncate text-sm text-faint">{m.company.name}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
