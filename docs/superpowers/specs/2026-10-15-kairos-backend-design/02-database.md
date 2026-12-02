@@ -214,6 +214,7 @@ Default privileges grant `SELECT, INSERT, UPDATE, DELETE` on new tables to `kair
 | `board_requests` | SIU | SUD | none | S |
 | `matches` | SIU | SIUD | none | S |
 | `user_match_state` | SIU | SIU | none | S |
+| `user_job_ranks` (T-017.2, migration 0035) | S | SIUD | none | none |
 | `applications` | SIUD | SIUD | fn (`get_applier_payload`, `claim_cloud_attempt`) | S(all except resume_lines, answers, cover_letter, receipt, questions, resume_line_entries, failure_reason, lease_session_id) |
 | `submission_attempts` | SIU | SIU | fn | S(all except evidence, session_id) |
 | `verification_results` | SI | SID | none | S |
@@ -1120,6 +1121,29 @@ CREATE TABLE user_match_state (
 CREATE INDEX user_match_state_due_idx ON user_match_state (next_match_at);
 ALTER TABLE user_match_state SET (fillfactor = 70);
 ```
+
+```sql
+-- 7.2.9 user_job_ranks (T-017.2, migration 0035_user_job_ranks, as built): every open job a user could want, ranked
+-- best-first on confirmed evidence by the worker's rank-user job (server/src/services/ranking.ts; 04-matching 5.6).
+-- One row per user, rewritten whole by one upsert. Parallel arrays in rank order. Derived data: no model output, no
+-- plan number (INV-10), erased by the cascade, not exported (section 16.1).
+CREATE TABLE user_job_ranks (
+  user_id      text        PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+  job_ids      uuid[]      NOT NULL,                 -- rank order; no FK (arrays cannot hold one): a closed or gone job is skipped by readers
+  f1           smallint[]  NOT NULL,                 -- pre-rank F1 on confirmed facts (04-matching 7.1)
+  covered      smallint[]  NOT NULL,                 -- evidence items (requirements in the scored pool, known skills) confirmed facts cover
+  total        smallint[]  NOT NULL,                 -- evidence items the posting lists
+  passing      integer     NOT NULL,                 -- jobs that passed the hard filters before the cut to 1,000
+  facts_count  smallint    NOT NULL,                 -- confirmed facts the rank used (at most 80)
+  ranked_at    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT user_job_ranks_arrays_ck CHECK (cardinality(job_ids) <= 1000 AND cardinality(f1) = cardinality(job_ids)
+                                             AND cardinality(covered) = cardinality(job_ids) AND cardinality(total) = cardinality(job_ids)),
+  CONSTRAINT user_job_ranks_counts_ck CHECK (passing >= cardinality(job_ids) AND facts_count >= 0)
+);
+-- Default privileges give the api full CRUD; the migration revokes INSERT, UPDATE, DELETE from kairos_api when the role exists.
+```
+
+`user_job_ranks` write rules: only the worker's `rank-user` job writes it (`INSERT ... ON CONFLICT (user_id) DO UPDATE`, the whole row); the api reads its own row only (browse, T-017.2.4). Arrays, not a row per job, because the list is always read and written whole and at most 1,000 long (ADR-002, `adr-002-ranked-browse.md`). About 20 KB a row, so 200 MB at 10,000 users.
 
 `matches` write rules: `scoreUser` chunks insert with `ON CONFLICT (user_id, job_id) DO NOTHING` and increment `user_daily_usage.scored` in the same transaction; a score at or above the user's `fitThreshold` writes `new`, otherwise `below_bar`; the import route writes `source = 'manual_url'`, `selection = 'import'`, and a gate failure as `passed_filters = false, status = 'below_bar'`; `reconcileMatchesForPrefs` and the re-score use `UPDATE ... WHERE status IN ('new','below_bar')` (never touching `queued` or `skipped`, R-18). `user_match_state` rows are created by the `PUT /api/profile/preferences` transaction (`INSERT ... ON CONFLICT (user_id) DO NOTHING`), by the migration backfill and by the reconciler M-3 (section 8.6); `candidatePage` locks its page's rows `FOR UPDATE` in `user_id` order inside one datasource transaction so a tick and a backfill of one user cannot both spend the same bucket tokens.
 
@@ -2342,6 +2366,7 @@ Every product invariant, the database mechanism that enforces it (where one is p
 | INV-8 No CAPTCHA solving or evasion; a challenged cloud run fails without charge | `record_attempt_result` accepts `challenge` as a failure code only; failed attempts never insert a ledger row | Challenge detection |
 | INV-9 Sensitive questions are never answered by a model | `saved_answers_not_sensitive_ck` (`is_sensitive_question_text`, a superset of `classifySensitive`); `profiles.sensitive_answers_enc` is never selected by an agent path; scrub of sensitive values 7 days after a terminal state | `classifySensitive` before every draft; gateway spy test |
 | INV-10 Plan limits and prices only from `shared/src/plans.ts`; cloud only on Pro and Max | No plan number in any table or function; limits are parameters (`create_resume_slot`, allowance upsert); `effective_plan()` mirrors TypeScript; `applier_payload_v.effective_plan` | Grep test |
+| INV-1, INV-10 for `user_job_ranks` (T-017.2) | Holds no model output and no plan number; `user_job_ranks_arrays_ck` bounds the list at 1,000; kairos_api has SELECT only | The rank makes no model call; the pick re-runs the hard filters and the F1 floor before a pair reaches `scoreUser`, where `reserveScoring` takes the plan's cap |
 | INV-11 Queries scoped by the session user | Same-owner triggers on every cross-tenant reference; nightly cross-tenant scan | Data-access layer |
 | INV-12 Stripe signature; replays ignored | `stripe_events` primary key; store then process; `stripe_events_consistency_ck` | Raw-body check |
 | INV-13 Ledger never updated or deleted by a user path | `REVOKE UPDATE, DELETE`; `credit_ledger_immutable` (also for the owner); same for `application_events`, `ops_audit` | |
@@ -2919,6 +2944,7 @@ The overlap with BullMQ: an entity is never processed by both engines, because t
 | Practice answers | `rehearsal_turns` | 30-day deletion | 30 days |
 | Billing | `subscriptions`, `credit_ledger`, `stripe_events` (minimized payload), Stripe | No card or address data stored | Ledger archived under a hash at deletion |
 | Contact form | `contact_messages` | Not readable by `kairos_readonly` | 12 months; erased by email |
+| Ranked jobs (derived) | `user_job_ranks` (job ids and evidence counts, T-017.2) | api read-only; not readable by `kairos_readonly`; not exported, since it is recomputed from exported preferences and facts and the public job catalog | With the account (cascade); rewritten nightly |
 | Pseudonymous telemetry | `llm_calls.user_hash` (HMAC), `user_daily_usage`, `ai_usage` | No content | 90 to 97 days; scrubbed at erasure |
 | Workflow checkpoints | `kairos_dbos` | Ids only (seeded-PII scan in CI) | 2 or 14 days after completion |
 | Backups | PITR; daily core and weekly full dumps (no unlogged tables); money journal (user ids, application ids, enums, no content) | Encrypted at rest; dumps encrypted with `age`, and ciphertext columns stay ciphertext inside them | PITR about 28 days, core dump 7, full dump 28, journal 35 days; tombstone replay |

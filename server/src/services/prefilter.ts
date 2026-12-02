@@ -54,6 +54,8 @@ const SPONSORSHIP_NEEDS = ["needs_sponsorship_now", "needs_sponsorship_later", "
  * it, and the scorer fills it in (jobs/score-matches.ts), so "could not score then" is never "never scored".
  */
 const NO_SCORED_MATCH = sql`not (m.status = 'new' and m.score is null and m.source = 'manual_url')`;
+/** For the ranking pass: a row that takes the job off the user's ranked list is a decision, not a score. */
+const BROWSABLE_MATCH = sql`m.status not in ('new', 'below_bar')`;
 
 export interface JobForPrefilter {
   id: string;
@@ -74,20 +76,22 @@ export interface UserCandidate {
 
 /**
  * One page of the users a posting could matter to, in user id order: the hard filters applied, nobody who already has a
- * match for it (no pair is paid for twice), nobody at today's scoring cap. `userIds` narrows it to a follow-up's users.
+ * match for it (no pair is paid for twice), nobody at today's scoring cap. `userIds` narrows it to a follow-up's users,
+ * `plans` to users on those plans (the fan-out under RANKED_PICK, jobs/score-matches.ts).
  * The job's strings are parameters computed here the way passesHardFilters computes them, so a stale hints_version
  * cannot change the answer.
  */
 export async function usersForJob(
   database: Db,
   job: JobForPrefilter,
-  opts: { after?: string; limit: number; userIds?: string[] },
+  opts: { after?: string; limit: number; userIds?: string[]; plans?: readonly PlanId[] },
 ): Promise<UserCandidate[]> {
   const titleLc = job.title.toLowerCase();
   const locationLc = (job.location ?? "").toLowerCase();
   const day = new Date().toISOString().slice(0, 10);
   const caps = sql.join(PLAN_IDS.map((plan) => sql`(${plan}::text, ${dailyScoringCap(plan)}::int)`), sql`, `);
   const paid = sql.join(PAID_STATUSES.map((st) => sql`${st}`), sql`, `);
+  const planOf = sql`(case when s.status in (${paid}) then s.plan::text else 'free' end)`;
   const word = sql`w.word`;
   const loc = sql`l.loc`;
 
@@ -105,7 +109,8 @@ export async function usersForJob(
        ${opts.userIds ? sql`and p.user_id in (${sql.join(opts.userIds.map((id) => sql`${id}`), sql`, `)})` : sql``}
        and ${ELIGIBLE}
        and coalesce(u.scored, 0) < (select v.cap from (values ${caps}) v(plan, cap)
-             where v.plan = case when s.status in (${paid}) then s.plan::text else 'free' end)
+             where v.plan = ${planOf})
+       ${opts.plans ? sql`and ${planOf} in (${sql.join([...opts.plans, ""].map((plan) => sql`${plan}`), sql`, `)})` : sql``}
        -- The exact form of titleMatchesRole: some role has every word longer than 2 characters in the title.
        and exists (select 1 from jsonb_array_elements_text(p.preferences->'roles') r(role)
              where not exists (select 1 from regexp_split_to_table(r.role, ${"\\s+"}::text) w(word)
@@ -175,6 +180,15 @@ export interface JobCandidate {
   remote: boolean;
   descriptionText: string;
   salaryMaxUsd: number | null;
+  /** visible_at, epoch milliseconds: the ranking's last tie-break. */
+  visibleAt: number;
+}
+
+/** Options of jobsForUser. `ranked`: the ranking pass (services/ranking.ts), which keeps what a user can still browse. */
+export interface JobsForUserOpts {
+  visibleDays: number;
+  limit: number;
+  ranked?: boolean;
 }
 
 /**
@@ -182,8 +196,12 @@ export interface JobCandidate {
  * window (jobs_visible_open_idx). A row with stale hints is unknown, so it is kept and the gate decides (04-matching 6.2).
  * Companies that are not active are out: an imported board's postings reach nobody but the user who pasted them.
  * ponytail: newest first, not ts_rank: jobs has no search_tsv yet (WP-34's recall stage).
+ *
+ * `ranked` changes two clauses for the ranking pass: a job the user has a match for stays when that match is new or
+ * below_bar (still browsable; queued, skipped and expired ones are decisions and go), and a job of an inactive company
+ * stays when the user imported it (its match is manual_url), so an unscored import is ranked like the rest.
  */
-export async function jobsForUser(database: Db, userId: string, f: UserPrefilter, opts: { visibleDays: number; limit: number }): Promise<JobCandidate[]> {
+export async function jobsForUser(database: Db, userId: string, f: UserPrefilter, opts: JobsForUserOpts): Promise<JobCandidate[]> {
   const rows = await database.execute<{
     id: string;
     company_id: string;
@@ -193,6 +211,7 @@ export async function jobsForUser(database: Db, userId: string, f: UserPrefilter
     remote: boolean;
     description_text: string;
     salary_max_usd: number | null;
+    visible_ms: number;
   }>(jobsForUserQuery(userId, f, opts));
   return rows.rows.map((r) => ({
     id: r.id,
@@ -203,6 +222,7 @@ export async function jobsForUser(database: Db, userId: string, f: UserPrefilter
     remote: r.remote,
     descriptionText: r.description_text,
     salaryMaxUsd: r.salary_max_usd,
+    visibleAt: Number(r.visible_ms),
   }));
 }
 
@@ -211,7 +231,7 @@ export async function jobsForUser(database: Db, userId: string, f: UserPrefilter
  * jobs_hints_stale_idx serves: with `<>` the OR around each LIKE cannot be a BitmapOr with the trigram indexes, and the
  * planner walks the whole visible window instead.
  */
-export function jobsForUserQuery(userId: string, f: UserPrefilter, opts: { visibleDays: number; limit: number }): SQL {
+export function jobsForUserQuery(userId: string, f: UserPrefilter, opts: JobsForUserOpts): SQL {
   const stale = sql`j.hints_version < ${HINTS_VERSION}::smallint`;
   const roles = f.anyRoleMatchesAll
     ? sql``
@@ -220,11 +240,13 @@ export function jobsForUserQuery(userId: string, f: UserPrefilter, opts: { visib
     ? sql``
     : sql`and (${stale} ${f.remoteOk ? sql`or j.remote` : sql``} ${f.locationPatterns.length ? sql`or ${or(f.locationPatterns.map((l) => sql`j.location_lc like ${l}`))}` : sql``})`;
   return sql`
-    select j.id, j.company_id, c.name as company_name, j.title, j.location, j.remote, j.description_text, j.salary_max_usd
+    -- ponytail: 20k clip like fit.ts; postings can be 60k at ingest and a rank reads up to 5,000 (appsec T-017.2 S2).
+    select j.id, j.company_id, c.name as company_name, j.title, j.location, j.remote, left(j.description_text, 20000) as description_text, j.salary_max_usd,
+           (extract(epoch from j.visible_at) * 1000)::float8 as visible_ms
       from jobs j
       join companies c on c.id = j.company_id
      where j.closed_at is null
-       and c.active
+       and ${opts.ranked ? sql`(c.active or exists (select 1 from matches m where m.user_id = ${userId} and m.job_id = j.id and m.source = 'manual_url'))` : sql`c.active`}
        and j.visible_at > now() - make_interval(days => ${opts.visibleDays}::int)
        ${roles}
        ${locations}
@@ -234,7 +256,7 @@ export function jobsForUserQuery(userId: string, f: UserPrefilter, opts: { visib
        ${f.needsSponsorship ? sql`and (${stale} or j.sponsorship_hint is distinct from 'no_sponsorship')` : sql``}
        ${f.cappedCompanyIds.length ? sql`and j.company_id not in (${sql.join(f.cappedCompanyIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql``}
        -- WP-34: AND NOT EXISTS (one match per user per family) replaces this per-job check.
-       and not exists (select 1 from matches m where m.user_id = ${userId} and m.job_id = j.id and ${NO_SCORED_MATCH})
+       and not exists (select 1 from matches m where m.user_id = ${userId} and m.job_id = j.id and ${opts.ranked ? BROWSABLE_MATCH : NO_SCORED_MATCH})
      order by j.visible_at desc, j.id
      limit ${opts.limit}::int`;
 }

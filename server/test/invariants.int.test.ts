@@ -191,6 +191,8 @@ describe.skipIf(!hasTestDb)("P0 invariants against Postgres", () => {
     setScoreLane(lane);
     await candidate("excludes-acme", { ...PREFS, excludedCompanies: ["Acme"] });
     await candidate("passes", PREFS);
+    // Pro: under RANKED_PICK (the default) a new posting fans out to Pro and Max; Free gets the ranked pick (T-017.2).
+    await db.update(schema.subscriptions).set({ plan: "pro", status: "active" });
     const jobId = await job(await company("Acme"), "a");
 
     await processScoreMatches({ data: { jobId } } as Parameters<typeof processScoreMatches>[0]);

@@ -15,6 +15,9 @@ import { closeTestDbs, hasTestDb, resetDb, seedUser, testDb, testDbUrl } from ".
 
 // The app's global db() reads DATABASE_URL lazily, so it is set before any app module loads.
 process.env.DATABASE_URL = testDbUrl("scoring_controls");
+// The scoring loop as it was before T-017.2 (RANKED_PICK off): every plan gets the fan-out and the backfill reads 4 x K.
+// test/ranking.int.test.ts covers the ranked pick, and this switch position again.
+process.env.RANKED_PICK = "0";
 
 const scoreFit = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ score: 90, reasons: ["Strong match"] })));
 vi.mock("../src/services/fit", async (orig) => ({ ...(await orig<typeof import("../src/services/fit")>()), scoreFit }));

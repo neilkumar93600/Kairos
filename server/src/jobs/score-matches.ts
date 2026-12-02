@@ -1,11 +1,12 @@
 import type { Job } from "bullmq";
-import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
-import { getPlan, type PlanId, type Preferences } from "@auto-career/shared";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { getPlan, PLAN_IDS, type PlanId, type Preferences } from "@auto-career/shared";
 import { fitScorer } from "../agents/fit-scorer/spec";
 import type { AgentCallContext } from "../agents/types";
 import { db } from "../db/client";
-import { applications, companies, creditLedger, facts, jobs, matches, profiles, session, subscriptions } from "../db/schema";
+import { companies, creditLedger, jobs, matches, profiles, session, subscriptions, userJobRanks } from "../db/schema";
 import { userDailyUsage } from "../db/schema/platform";
+import { env } from "../lib/env";
 import { getFlags, type Flags } from "../lib/flags";
 import { nextUtcMidnight } from "../lib/errors";
 import { logger, logUserHash } from "../lib/logger";
@@ -14,9 +15,10 @@ import { gatewayCtx } from "../llm/wire";
 import { refundable } from "../services/allowance";
 import { PAID_STATUSES } from "../services/billing-events";
 import { passesHardFilters, scoreFit, type FitJob } from "../services/fit";
-import { computeJobFit } from "../services/job-fit";
+import { prepareFacts } from "../services/job-fit";
 import type { ScoredPair } from "../services/job-import";
 import { dailyScoringCap, jobsForUser, toUserPrefilter, usersForJob } from "../services/prefilter";
+import { companyCounts, confirmedFacts, prerankScore, rankUser, type ConfirmedFact } from "../services/ranking";
 import { enqueue, QUEUES, redisLane, type JobData, type Lane } from "./queues";
 
 /** Follow-up attempts for pairs a retryable model failure skipped (matching-v02). */
@@ -110,26 +112,20 @@ const refusedByFlag = (err: unknown): boolean => err instanceof AgentError && (e
  */
 const wakeLater = (userId: string, delayMs: number) => enqueue("score-user", { userId }, `wake-${userId}-${Math.floor(Date.now() / PAUSE_RETRY_MS)}`, delayMs);
 
-/** A lane member: the posting, the follow-up attempt after a retryable model failure, and a backfill's mark. */
+/** A lane member: the posting, the follow-up attempt after a retryable model failure, and a pick's mark (b backfill, r rebalance). */
 const toMember = (jobId: string, attempt: number) => (attempt ? `${jobId}:${attempt}` : jobId);
 const backfillMember = (jobId: string) => `${jobId}:0:b`;
+const rebalanceMember = (jobId: string) => `${jobId}:0:r`;
+const MARKS = { b: "backfill", r: "rebalance" } as const;
 const fromMember = (m: string) => {
   const [jobId, attempt, mark] = m.split(":");
-  return { jobId: jobId!, attempt: Number(attempt ?? 0), selection: mark === "b" ? ("backfill" as const) : ("ranked" as const) };
+  return { jobId: jobId!, attempt: Number(attempt ?? 0), selection: MARKS[mark as keyof typeof MARKS] ?? ("ranked" as const) };
 };
 
-type ConfirmedFact = { id: string; kind: string; text: string; confirmed: boolean };
-
-const CONFIRMED_FACT = { id: facts.id, kind: facts.kind, text: facts.text, confirmed: facts.confirmed };
-const confirmedFacts = (userId: string): Promise<ConfirmedFact[]> =>
-  // Stable order: the same 80 each run, so the summary, the score and the F1 floor do not move between runs.
-  db().select(CONFIRMED_FACT).from(facts).where(and(eq(facts.userId, userId), eq(facts.confirmed, true))).orderBy(asc(facts.createdAt), asc(facts.id)).limit(80);
 const summaryOf = (rows: ConfirmedFact[]) => rows.map((f) => `- (${f.kind}) ${f.text}`).join("\n");
 
-/** F1 in pre-rank mode (04-matching 7.1): no resume text, so a confirmed fact's keyword counts. Never shown, never sent to a model. */
-export function prerankScore(job: { id: string; title: string; companyName: string; descriptionText: string }, rows: ConfirmedFact[], prefs: Preferences): number {
-  return computeJobFit({ job, facts: rows, resumeText: "", preferences: { roles: prefs.roles, seniority: prefs.seniority } }).score;
-}
+/** F1 in pre-rank mode lives in services/ranking.ts, beside the rank that uses it the most. */
+export { prerankScore };
 export const f1Floor = (confirmedFactCount: number): number => (confirmedFactCount < COLD_START_FACTS ? F1_FLOOR_COLD_START : F1_FLOOR);
 
 /**
@@ -139,6 +135,9 @@ export const f1Floor = (confirmedFactCount: number): number => (confirmedFactCou
  * backlog never holds up another's (scale-06). A posting of a company that is not active fans out to nobody: an imported
  * board costs no model call until the owner activates it (CISO mustFix 3). fanOutStopped stops it; each call reserves
  * one of the plan's scoring slots; a retryable model failure comes back as a delayed follow-up for that user.
+ *
+ * Under RANKED_PICK (T-017.2) a new posting fans out to FAN_OUT_PLANS only; Free and Starter get theirs best-first from the
+ * ranked pick (processRankUser). A follow-up names its users (userIds) and always reaches them, whatever their plan.
  */
 export async function processScoreMatches(job: Job<JobData["score-matches"]>) {
   if (fanOutStopped(await getFlags())) {
@@ -151,8 +150,14 @@ export async function processScoreMatches(job: Job<JobData["score-matches"]>) {
     }
     return { queued: 0, paused: true };
   }
-  if ("backfillUserId" in job.data) return backfill(job.data.backfillUserId);
+  if ("backfillUserId" in job.data) {
+    if (!env().RANKED_PICK) return backfill(job.data.backfillUserId);
+    // The rank and the pick run on their own queue, one at a time (processRankUser); this id is per cause and minute.
+    await enqueue("rank-user", { userId: job.data.backfillUserId, pick: "backfill" }, job.id ? `rank-${job.id}` : undefined);
+    return { queued: 0, ranking: true };
+  }
   const { jobId, userIds, attempt } = job.data;
+  const plans = env().RANKED_PICK && !userIds ? FAN_OUT_PLANS : undefined;
   const [row] = await db()
     .select({ job: jobs, companyName: companies.name, companyActive: companies.active })
     .from(jobs)
@@ -163,7 +168,7 @@ export async function processScoreMatches(job: Job<JobData["score-matches"]>) {
   let queued = 0;
   let after: string | undefined;
   for (;;) {
-    const page = await usersForJob(db(), row.job, { after, limit: USER_PAGE, userIds });
+    const page = await usersForJob(db(), row.job, { after, limit: USER_PAGE, userIds, plans });
     for (const candidate of page) {
       if (!passesHardFilters(fitJob(row), candidate.preferences, candidate.recent).pass) continue;
       await scoreLane().add(candidate.userId, [toMember(jobId, attempt ?? 0)]);
@@ -172,17 +177,6 @@ export async function processScoreMatches(job: Job<JobData["score-matches"]>) {
     if (page.length < USER_PAGE) return { queued };
     after = page.at(-1)!.userId;
   }
-}
-
-/** What each company counts toward the per-company limit for this user: the number passesHardFilters takes. */
-async function companyCounts(userId: string): Promise<Map<string, number>> {
-  const rows = await db()
-    .select({ companyId: jobs.companyId, n: sql<number>`count(*)::int` })
-    .from(applications)
-    .innerJoin(jobs, eq(jobs.id, applications.jobId))
-    .where(and(eq(applications.userId, userId), gte(applications.createdAt, sql`now() - interval '30 days'`)))
-    .groupBy(jobs.companyId);
-  return new Map(rows.map((r) => [r.companyId, r.n]));
 }
 
 /**
@@ -195,11 +189,7 @@ async function backfill(userId: string): Promise<{ queued: number }> {
   if (!candidate?.preferences) return { queued: 0 };
   const prefs = candidate.preferences;
   const plan = planOf(candidate);
-  const [usage] = await db()
-    .select({ scored: userDailyUsage.scored })
-    .from(userDailyUsage)
-    .where(and(eq(userDailyUsage.userId, userId), eq(userDailyUsage.day, new Date().toISOString().slice(0, 10))));
-  const k = dailyScoringCap(plan) - (usage?.scored ?? 0);
+  const k = dailyScoringCap(plan) - (await scoredToday(userId));
   if (k <= 0) return { queued: 0 };
   const rows = await confirmedFacts(userId);
   if (rows.length === 0) return { queued: 0 };
@@ -215,6 +205,108 @@ async function backfill(userId: string): Promise<{ queued: number }> {
     .slice(0, k);
   if (ranked.length) await scoreLane().add(userId, ranked.map((j) => backfillMember(j.id)));
   return { queued: ranked.length };
+}
+
+const scoredToday = async (userId: string): Promise<number> =>
+  (
+    await db()
+      .select({ scored: userDailyUsage.scored })
+      .from(userDailyUsage)
+      .where(and(eq(userDailyUsage.userId, userId), eq(userDailyUsage.day, new Date().toISOString().slice(0, 10))))
+  )[0]?.scored ?? 0;
+
+/** A plan whose matchCadenceMinutes (plans.ts) is at most this gets new postings as they arrive; the rest get the ranked pick. */
+export const FAST_CADENCE_MINUTES = 15;
+const fastPlan = (plan: PlanId) => getPlan(plan).matchCadenceMinutes <= FAST_CADENCE_MINUTES;
+/** The plans a new posting fans out to under RANKED_PICK: Pro and Max as plans.ts stands. */
+export const FAN_OUT_PLANS: readonly PlanId[] = PLAN_IDS.filter(fastPlan);
+
+/**
+ * How many pairs one pick may queue: what today's cap has left. The daily pick of a fast plan takes at most half the cap,
+ * rounded up, so the day's new postings still have room through the fan-out (adr-002-ranked-browse.md).
+ */
+export function pickLimit(plan: PlanId, scored: number, pick: JobData["rank-user"]["pick"]): number {
+  const cap = dailyScoringCap(plan);
+  const left = Math.max(0, cap - scored);
+  return pick === "rebalance" && fastPlan(plan) ? Math.min(left, Math.ceil(cap / 2)) : left;
+}
+
+/** Ranked ids read per page while a pick walks the list. */
+const PICK_PAGE = 100;
+
+/**
+ * Walks the user's ranked list best-first and queues up to pickLimit pairs for scoring. A job is skipped when it closed,
+ * the user has a match for it (an unscored import excepted, as scoreChunk does), it fails the hard filters with today's
+ * preferences and company counts, or its F1 is under the floor scoreChunk enforces, so no picked pair is dropped there.
+ * Draws from the daily cap and never adds to it: scoreChunk reserves each slot.
+ */
+async function pickRanked(userId: string, pick: JobData["rank-user"]["pick"]): Promise<{ queued: number }> {
+  const [candidate] = await candidates([userId]);
+  if (!candidate?.preferences) return { queued: 0 };
+  const prefs = candidate.preferences;
+  const k = pickLimit(planOf(candidate), await scoredToday(userId), pick);
+  if (k <= 0) return { queued: 0 };
+  const rows = await confirmedFacts(userId);
+  if (rows.length === 0) return { queued: 0 };
+  const [rank] = await db().select({ jobIds: userJobRanks.jobIds }).from(userJobRanks).where(eq(userJobRanks.userId, userId));
+  if (!rank) return { queued: 0 };
+
+  const counts = await companyCounts(userId);
+  const floor = f1Floor(rows.length);
+  const prepared = prepareFacts(rows);
+  const picked: string[] = [];
+  for (let at = 0; at < rank.jobIds.length && picked.length < k; at += PICK_PAGE) {
+    const ids = rank.jobIds.slice(at, at + PICK_PAGE);
+    const [postings, taken] = await Promise.all([
+      db()
+        .select({ job: jobs, companyName: companies.name })
+        .from(jobs)
+        .innerJoin(companies, eq(companies.id, jobs.companyId))
+        .where(and(inArray(jobs.id, ids), isNull(jobs.closedAt))),
+      db()
+        .select({ jobId: matches.jobId })
+        .from(matches)
+        .where(and(eq(matches.userId, userId), inArray(matches.jobId, ids), sql`not ${UNSCORED_IMPORT}`)),
+    ]);
+    const byId = new Map(postings.map((p) => [p.job.id, p]));
+    const skip = new Set(taken.map((m) => m.jobId));
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (!row || skip.has(id)) continue;
+      if (!passesHardFilters(fitJob(row), prefs, counts.get(row.job.companyId) ?? 0).pass) continue;
+      if (prerankScore({ id, title: row.job.title, companyName: row.companyName, descriptionText: row.job.descriptionText }, rows, prefs, prepared) < floor) continue;
+      picked.push(id);
+      if (picked.length === k) break;
+    }
+  }
+  if (picked.length) await scoreLane().add(userId, picked.map(pick === "backfill" ? backfillMember : rebalanceMember));
+  return { queued: picked.length };
+}
+
+/**
+ * The rank-user job (T-017.2): ranks the user's jobs (services/ranking.ts, no model call), then under RANKED_PICK picks the
+ * best unscored ones into their scoring lane. pause_scoring stops the pick, as it stops a backfill; the rank still runs.
+ */
+export async function processRankUser(job: Pick<Job<JobData["rank-user"]>, "data">) {
+  const { userId, pick } = job.data;
+  const ranked = await rankUser(userId);
+  if (!ranked || !env().RANKED_PICK) return { ranked: ranked?.ranked ?? 0, queued: 0 };
+  if (fanOutStopped(await getFlags())) return { ranked: ranked.ranked, queued: 0, paused: true };
+  return { ranked: ranked.ranked, ...(await pickRanked(userId, pick)) };
+}
+
+/**
+ * The 00:10 UTC tick: one rank-user job per scoring-eligible user, nothing ranked here, so the maintenance queue stays
+ * quick. Fast plans first, then the larger cap (plans.ts): if spend sheds the fit scorer later in the day, Max and Pro
+ * were picked already. The id dedupes a second tick in the same hour.
+ */
+export async function processRankTick(now = new Date()): Promise<{ queued: number }> {
+  const hour = now.toISOString().slice(0, 13).replace(/\D/g, "");
+  const order = (plan: PlanId) => [getPlan(plan).matchCadenceMinutes, -getPlan(plan).dailyScoringCap] as const;
+  const users = (await candidates()).map((c) => ({ userId: c.userId, key: order(planOf(c)) }));
+  users.sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1]);
+  for (const u of users) await enqueue("rank-user", { userId: u.userId, pick: "rebalance" }, `rank-${u.userId}-${hour}`);
+  return { queued: users.length };
 }
 
 /**

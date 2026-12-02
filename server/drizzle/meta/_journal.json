@@ -246,6 +246,13 @@
       "when": 1796211433747,
       "tag": "0034_applier_job_company",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796229577492,
+      "tag": "0035_user_job_ranks",
+      "breakpoints": true
     }
   ]
 }

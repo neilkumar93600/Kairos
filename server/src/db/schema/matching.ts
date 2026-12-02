@@ -58,3 +58,33 @@ export const matches = pgTable(
     check("matches_scorer_version_ck", sql`scorer_version IS NULL OR scorer_version ~ '^[a-z][a-z0-9-]{1,40}@v[0-9]{1,4}$'`),
   ],
 );
+
+/**
+ * Every open job a user could want, ranked best-first on confirmed evidence (services/ranking.ts, T-017.2), rewritten whole
+ * by one upsert per rank. Parallel arrays in rank order: f1 is the pre-rank F1, covered of total the evidence items (the
+ * posting's requirements and known skills) the user's confirmed facts cover. No model output and no plan number (INV-10).
+ * Derived: erased with the user, not exported (privacy-registry.ts). Only the worker writes it; the api reads.
+ */
+export const userJobRanks = pgTable(
+  "user_job_ranks",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    jobIds: uuid("job_ids").array().notNull(),
+    f1: smallint("f1").array().notNull(),
+    covered: smallint("covered").array().notNull(),
+    total: smallint("total").array().notNull(),
+    /** Jobs that passed the hard filters before the list was cut to 1,000. */
+    passing: integer("passing").notNull(),
+    factsCount: smallint("facts_count").notNull(),
+    rankedAt: timestamp("ranked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  () => [
+    check(
+      "user_job_ranks_arrays_ck",
+      sql`cardinality(job_ids) <= 1000 AND cardinality(f1) = cardinality(job_ids) AND cardinality(covered) = cardinality(job_ids) AND cardinality(total) = cardinality(job_ids)`,
+    ),
+    check("user_job_ranks_counts_ck", sql`passing >= cardinality(job_ids) AND facts_count >= 0`),
+  ],
+);

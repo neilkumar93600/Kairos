@@ -19,7 +19,7 @@ import { processParseResume } from "./jobs/parse-resume";
 import { processPollBoards } from "./jobs/poll-boards";
 import { closeQueues, queue, QUEUES, workerConcurrency, workerOptions, type QueueName } from "./jobs/queues";
 import { processMaintenance, SCHEDULES } from "./jobs/schedules";
-import { processScoreMatches, processScoreUser } from "./jobs/score-matches";
+import { processRankUser, processScoreMatches, processScoreUser } from "./jobs/score-matches";
 import { processTailorApplication } from "./jobs/tailor-application";
 import { processStoredEvent } from "./services/billing-events";
 
@@ -33,6 +33,7 @@ const handlers: Partial<Record<QueueName, (job: Job) => Promise<unknown>>> = {
   [QUEUES.pollBoards]: processPollBoards,
   [QUEUES.scoreMatches]: processScoreMatches,
   [QUEUES.scoreUser]: processScoreUser,
+  [QUEUES.rankUser]: processRankUser,
   [QUEUES.tailorApplication]: processTailorApplication,
   [QUEUES.parseResume]: processParseResume,
   [QUEUES.classifyEmail]: processClassifyEmail,

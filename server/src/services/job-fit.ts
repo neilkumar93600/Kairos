@@ -106,6 +106,20 @@ function titleSeniority(title: string): Seniority | null {
 
 const SENIORITY_WORDS = new Set(["senior", "junior", "staff", "principal", "lead", "intern", "internship", "entry", "level", "mid", "head", "associate"]);
 
+/** Each fact's skills and significant words: computeJobFit's per-fact work, done once when one pass scores many postings. */
+export interface PreparedFacts {
+  skills: Map<string, string[]>;
+  words: Map<string, Set<string>>;
+}
+
+/** For computeJobFit across one pass (services/ranking.ts); prepared from the same facts list the calls pass. */
+export function prepareFacts(facts: JobFitInput["facts"]): PreparedFacts {
+  return {
+    skills: new Map(facts.map((f) => [f.id, findSkills(f.text)])),
+    words: new Map(facts.map((f) => [f.id, new Set(significantWords(f.text))])),
+  };
+}
+
 interface Category {
   name: string;
   max: number;
@@ -126,11 +140,11 @@ interface Category {
  * Truth rule: only confirmed facts count toward points. Unconfirmed facts surface as `unconfirmed` requirements so the
  * user can confirm them, but never raise the score.
  */
-export function computeJobFit(input: JobFitInput): JobFit {
+export function computeJobFit(input: JobFitInput, prepared: PreparedFacts = prepareFacts(input.facts)): JobFit {
   const { job, facts, resumeText, preferences } = input;
   const confirmed = facts.filter((f) => f.confirmed);
   const unconfirmed = facts.filter((f) => !f.confirmed);
-  const skillsOf = new Map(facts.map((f) => [f.id, findSkills(f.text)]));
+  const { skills: skillsOf, words: wordsOf } = prepared;
 
   const requirements: JobRequirement[] = extractRequirements(job.descriptionText).map((r) => {
     const skills = findSkills(r.text);
@@ -138,7 +152,7 @@ export function computeJobFit(input: JobFitInput): JobFit {
     const matches = (f: JobFitInput["facts"][number]) => {
       if (skills.some((s) => skillsOf.get(f.id)!.includes(s))) return true;
       if (words.length === 0) return false;
-      const factWords = new Set(significantWords(f.text));
+      const factWords = wordsOf.get(f.id)!;
       return words.filter((w) => factWords.has(w)).length / words.length >= 0.5;
     };
     const hit = confirmed.filter(matches);

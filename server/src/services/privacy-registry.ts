@@ -87,6 +87,8 @@ export const PRIVACY_REGISTRY: readonly PrivacyEntry[] = [
   { table: "employments", column: "user_id", erase: "cascade", export: { omit: ["import_key"] } },
   { table: "saved_answers", column: "user_id", erase: "cascade", export: ALL },
   { table: "matches", column: "user_id", erase: "cascade", export: ALL },
+  // T-017.2: the ranked list is recomputed nightly from jobs, preferences and confirmed facts, every one of them exported.
+  { table: "user_job_ranks", column: "user_id", erase: "cascade", export: false, why: "derived ranking, recomputed from exported preferences and facts and the public job catalog" },
   // WP-23: the host and path of a link the user pasted that Kairos cannot read; never the query string.
   { table: "board_requests", column: "user_id", erase: "cascade", export: ALL },
   // WP-42's columns (resume_snapshot, questions, verification, resume_line_entries, resume_file_key) go with the row;
