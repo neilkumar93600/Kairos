@@ -59,4 +59,10 @@ export const siteConfig = {
   ],
 } as const;
 
+/** Takedown mailbox for employers and job boards (the founder approved this address for public use). The one place it is set. */
+export const BOT_CONTACT_EMAIL: string | null = "neilkumaroff@gmail.com";
+
+/** Must equal USER_AGENT in server/src/services/safe-fetch.ts (the server cannot import web). */
+export const BOT_USER_AGENT = "KairosBot/1.0 (+https://kairos-seven-ashy.vercel.app/bot)";
+
 export type DashboardIcon = (typeof siteConfig.dashboardNav)[number]["icon"];
