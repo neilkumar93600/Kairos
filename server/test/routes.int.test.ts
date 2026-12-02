@@ -166,7 +166,9 @@ describe.skipIf(!hasTestDb)("routes and workers against Postgres", () => {
         ]);
       const renamed = { ...doc(confirmed), name: "Renamed" };
       expect((await request(app).put("/api/resume").send(renamed)).status).toBe(200);
-      expect((await revisions())[0]!.n).toBe(51);
+      // 50 unnamed, "Keep me", and the named system snapshot from before the base (built empty, before the fact was
+      // confirmed) was refilled on the second save's load (T-017.3): named revisions are never pruned.
+      expect((await revisions())[0]!.n).toBe(52);
       const [newest] = await tdb
         .select({ document: schema.resumeRevisions.document })
         .from(schema.resumeRevisions)

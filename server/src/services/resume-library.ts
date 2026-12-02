@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, isNull, or, sql, type AnyColumn } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
+import { and, asc, desc, eq, gt, isNull, or, sql, type AnyColumn } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { keysetBefore, slicePage, tsKey, type After } from "../lib/pagination";
 import type { PlanId, ResumeDetail, ResumeInput, ResumeLevel, ResumeSummary } from "@auto-career/shared";
@@ -9,7 +10,7 @@ import type { SessionUser } from "../lib/auth";
 import { HttpError, notFound } from "../lib/errors";
 import { YEARS_SUFFIX } from "../agents/resume-writer/checks";
 import { profileFor } from "./import/imports";
-import { claimViolations, defaultResume, HEADLINE_ID, headlineViolation, profileContactFrom, truthLockViolations, yearsOfExperience } from "./resume-doc";
+import { appendSections, citedFactIds, claimViolations, defaultResume, HEADLINE_ID, headlineViolation, profileContactFrom, truthLockViolations, yearsOfExperience } from "./resume-doc";
 
 /**
  * The resume library (PRD 6, 11; 05-api 9.2a): base resumes and tailored copies, the default base per resume profile
@@ -168,12 +169,22 @@ async function contactFor(userId: string, tx: Db | Tx) {
   };
 }
 
-/** Confirmed facts a resume of `profileId` may cite: that profile's, and the user's own typed ones (no profile). */
-async function citable(tx: Db | Tx, userId: string, profileId: string | null) {
+/**
+ * Confirmed facts a resume of `profileId` may cite: that profile's, and the user's own typed ones (no profile). With
+ * `since`, only those confirmed after it.
+ */
+async function citable(tx: Db | Tx, userId: string, profileId: string | null, since?: Date) {
   return tx
     .select({ id: facts.id, kind: facts.kind, text: facts.text, sourceSpan: facts.sourceSpan, confirmed: facts.confirmed, employmentId: facts.employmentId, importId: facts.importId })
     .from(facts)
-    .where(and(eq(facts.userId, userId), eq(facts.confirmed, true), profileId ? or(eq(facts.resumeProfileId, profileId), isNull(facts.resumeProfileId)) : undefined))
+    .where(
+      and(
+        eq(facts.userId, userId),
+        eq(facts.confirmed, true),
+        profileId ? or(eq(facts.resumeProfileId, profileId), isNull(facts.resumeProfileId)) : undefined,
+        since ? gt(facts.confirmedAt, since) : undefined,
+      ),
+    )
     .orderBy(asc(facts.createdAt), asc(facts.id));
 }
 
@@ -225,21 +236,108 @@ export async function snapshotBeforeAi(userId: string, id: string): Promise<void
   const [recent] = await db()
     .select({ id: resumeRevisions.id })
     .from(resumeRevisions)
-    .where(and(eq(resumeRevisions.resumeId, id), sql`${resumeRevisions.createdAt} > now() - interval '10 minutes'`))
+    // A refill's system snapshot holds the document from before the refill, not the one the AI is about to review.
+    .where(and(eq(resumeRevisions.resumeId, id), eq(resumeRevisions.createdBy, "user"), sql`${resumeRevisions.createdAt} > now() - interval '10 minutes'`))
     .limit(1);
   if (!recent) await db().execute(sql`select snapshot_resume(${id}::uuid, ${userId}, 'before_ai', null, 'user')`);
 }
 
-/** A new document from confirmed facts, employment-aware; `importId` keeps that import's facts in file order. */
-async function documentFromFacts(tx: Db | Tx, userId: string, profileId: string, importId?: string, duplicateIds: string[] = []): Promise<ResumeInput> {
-  const rows = await citable(tx, userId, profileId);
-  const picked = importId ? rows.filter((f) => f.importId === importId || duplicateIds.includes(f.id)) : rows;
+/** What a document from facts is made of: the confirmed facts of the profile (citable) and its roles. */
+async function factSources(tx: Db | Tx, userId: string, profileId: string | null, since?: Date) {
+  const rows = await citable(tx, userId, profileId, since);
   const roles = await tx
     .select({ id: employments.id, title: employments.title, company: employments.company, datesText: employments.datesText, confirmed: employments.confirmed })
     .from(employments)
-    .where(and(eq(employments.userId, userId), eq(employments.resumeProfileId, profileId)))
+    .where(and(eq(employments.userId, userId), profileId ? eq(employments.resumeProfileId, profileId) : undefined))
     .orderBy(asc(employments.createdAt), asc(employments.id));
+  return { rows, roles };
+}
+
+/** A new document from confirmed facts, employment-aware; `importId` keeps that import's facts in file order. */
+async function documentFromFacts(tx: Db | Tx, userId: string, profileId: string, importId?: string, duplicateIds: string[] = []): Promise<ResumeInput> {
+  const { rows, roles } = await factSources(tx, userId, profileId);
+  const picked = importId ? rows.filter((f) => f.importId === importId || duplicateIds.includes(f.id)) : rows;
   return defaultResume(picked, await contactFor(userId, tx), roles);
+}
+
+/**
+ * The document a base nobody has edited should have now, or null to leave it as it is (T-017.3). An unedited base follows
+ * all confirmed facts of its profile (05-api 9.2a). Unedited means both: no revision by the user since the last refill
+ * (every save, restore, named version and AI review writes one; each refill writes a system one first), and sections
+ * exactly what defaultResume makes from the facts they cite (a fact edited since or roles that moved since fail it too).
+ * Fails closed: anything unsure stays as the user has it. Contact, design and headline are never touched.
+ * A base that cites no fact at all is refilled even after user revisions, unless the user acted after an earlier refill
+ * (an undo from History): every line cites a fact (INV-2), so it holds no words of the user's to lose, only empty
+ * section frames (the founder's empty resume, built before any confirm).
+ * ponytail: a user who empties their whole resume on purpose before any refill gets it refilled, and can undo that.
+ */
+async function rebuilt(tx: Db | Tx, userId: string, row: Row): Promise<ResumeInput | null> {
+  if (row.kind !== "base") return null;
+  const [last] = await tx
+    .select({
+      user: sql<string | null>`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'user')`,
+      system: sql<string | null>`max(${resumeRevisions.createdAt}) filter (where ${resumeRevisions.createdBy} = 'system')`,
+    })
+    .from(resumeRevisions)
+    .where(eq(resumeRevisions.resumeId, row.id));
+  const userAt = last?.user ? new Date(last.user).getTime() : null;
+  const systemAt = last?.system ? new Date(last.system).getTime() : null;
+  const actedSinceRefill = userAt !== null && (systemAt === null || userAt > systemAt);
+  const undidRefill = userAt !== null && systemAt !== null && userAt > systemAt;
+  const cited = citedFactIds(row.document);
+  if (cited.size ? actedSinceRefill : undidRefill) return null;
+  const { rows, roles } = await factSources(tx, userId, row.resumeProfileId);
+  if (cited.size) {
+    const was = defaultResume(rows.filter((f) => cited.has(f.id)), row.document.contact, roles).sections;
+    if (!isDeepStrictEqual(was, row.document.sections)) return null;
+  }
+  const sections = defaultResume(rows, row.document.contact, roles).sections;
+  return isDeepStrictEqual(sections, row.document.sections) ? null : { ...row.document, sections };
+}
+
+/** The History name of the document as it was before an automatic refill. */
+export const REFILL_NAME = "Before Kairos added your confirmed facts";
+
+/**
+ * A base resume nobody has edited follows the confirmed facts (T-017.3): built when 3 facts were confirmed, it gains the
+ * other 29 once they are. Only confirmed facts, so the truth lock holds by construction. A named system revision of the
+ * document as it was comes first, so History can undo the refill; a read with nothing to refill writes nothing.
+ * Rechecked under a row lock, so an edit saved meanwhile wins.
+ */
+export async function refreshFromFacts(userId: string, row: Row): Promise<Row> {
+  if (!(await rebuilt(db(), userId, row))) return row;
+  return db().transaction(async (tx) => {
+    const [locked] = await tx.select().from(resumes).where(and(eq(resumes.id, row.id), eq(resumes.userId, userId), isNull(resumes.archivedAt))).for("update");
+    const document = locked ? await rebuilt(tx, userId, locked) : null;
+    if (!locked || !document) return locked ?? row;
+    await tx.execute(sql`select snapshot_resume(${locked.id}::uuid, ${userId}, 'named', ${REFILL_NAME}, 'system')`);
+    const [saved] = await tx.update(resumes).set({ document, updatedAt: new Date() }).where(eq(resumes.id, locked.id)).returning();
+    return saved!;
+  });
+}
+
+/**
+ * An edited resume with the facts confirmed since it was made that it does not cite yet, appended (appendSections), and
+ * the ids that appending places. A fact confirmed before the resume and left off it stays off.
+ */
+async function withNewFacts(tx: Db | Tx, userId: string, row: Row) {
+  const { rows, roles } = await factSources(tx, userId, row.resumeProfileId, row.createdAt);
+  const cited = citedFactIds(row.document);
+  const add = defaultResume(rows.filter((f) => !cited.has(f.id)), row.document.contact, roles).sections;
+  const document = appendSections(row.document, add);
+  return { factIds: [...citedFactIds(document)].filter((id) => !cited.has(id)), document };
+}
+
+/** GET /resumes/:id/new-facts: ids of the facts "Add" would place on this resume (T-017.3). */
+export async function newFactIds(userId: string, id: string): Promise<string[]> {
+  return (await withNewFacts(db(), userId, await ownResume(userId, id))).factIds;
+}
+
+/** POST /resumes/:id/new-facts: appends them through saveDocument (truth lock, an edit revision). */
+export async function addNewFacts(userId: string, id: string): Promise<Row> {
+  const row = await ownResume(userId, id);
+  const { factIds, document } = await withNewFacts(db(), userId, row);
+  return factIds.length ? saveDocument(userId, id, document) : row;
 }
 
 /**
@@ -258,7 +356,7 @@ export async function defaultBase(userId: string, plan: PlanId): Promise<Row> {
     return row?.r;
   };
   const found = await find();
-  if (found) return found;
+  if (found) return refreshFromFacts(userId, found);
   await db().transaction(async (tx) => {
     const profileId = await profileFor(tx, userId, plan);
     const document = await documentFromFacts(tx, userId, profileId);

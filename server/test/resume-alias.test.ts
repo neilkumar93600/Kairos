@@ -4,9 +4,10 @@ import { HttpError } from "../src/lib/errors";
 /**
  * The frozen POST /jobs/:jobId/tailor alias when saving a copy fails (services/resume-library.ts aliasFallback;
  * Contract-reviewer on f40c9bb). The database is a stub query builder: a query that joins resume_profiles is the
- * default-base lookup and finds the base; any other finds the twin's copy when one is set.
+ * default-base lookup and finds the base; any other finds the twin's copy when one is set. The base is one the user
+ * edited (it cites a fact and its sections are not what facts make), so the T-017.3 refresh leaves it.
  */
-const rows = vi.hoisted(() => ({ copy: undefined as { id: string } | undefined, base: { id: "base-1", kind: "base" } }));
+const rows = vi.hoisted(() => ({ copy: undefined as { id: string } | undefined, base: { id: "base-1", kind: "base", document: { sections: [{ entries: [{ headingFactId: "f1", lines: [] }] }] } } }));
 vi.mock("../src/db/client", () => {
   const query = () => {
     let joined = false;
