@@ -51,6 +51,8 @@ WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/server/drizzle ./server/drizzle
+# The catalog the seed bundle reads (dist/seed-companies.js data/companies.json).
+COPY server/data ./server/data
 COPY server/package.json ./server/package.json
 WORKDIR /app/server
 USER node

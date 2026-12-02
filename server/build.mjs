@@ -30,3 +30,20 @@ await build({
   },
   logLevel: "info",
 });
+
+// The catalog seed (scripts/seed-companies.ts) as its own bundle, so an operator can run it inside the api container:
+// railway ssh -s api -- node dist/seed-companies.js data/companies.json [--apply]. Separate call: adding scripts/ to the
+// entry list above would move every output under dist/src/.
+await build({
+  entryPoints: ["scripts/seed-companies.ts"],
+  outfile: "dist/seed-companies.js",
+  bundle: true,
+  platform: "node",
+  target: "node22",
+  format: "esm",
+  sourcemap: true,
+  external,
+  loader: { ".md": "text", ".typ": "text" },
+  banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+  logLevel: "info",
+});
