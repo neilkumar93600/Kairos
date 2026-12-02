@@ -7,6 +7,7 @@ import { logger } from "../lib/logger";
 import { finalizeFacts, normalizeForHash } from "../services/import/finalize";
 import { sourceAad } from "../services/import/imports";
 import { contactIn } from "../services/import/source";
+import { EMAIL, phonesIn } from "../llm/redact";
 import { parseResumeToFacts, parserInput } from "../services/resume-parser";
 import { planFor } from "../services/submissions";
 import { isKillSwitch } from "../llm/errors";
@@ -17,11 +18,46 @@ import type { JobData } from "./queues";
 // 5-word names and lowercase names are missed (nothing redacted, the unchanged behaviour); no header-block parser until needed.
 // contactIn takes any 2-4 capitalised-word first line as a name; a line holding a heading or job word
 // is not trusted. A real name containing one of these words is not redacted, which is the unchanged (pre-fix) behaviour.
-const NOT_A_NAME = /\b(?:resume|r[eé]sum[eé]|curriculum|vitae|cv|summary|profile|objective|contact|experience|education|skills|engineer|engineering|developer|manager|analyst|scientist|designer|consultant|intern|student|software|data|senior|junior|lead|product|marketing|director|architect|specialist|associate|full|stack|frontend|backend|machine|learning)\b/i;
+const NOT_A_NAME = /\b(?:resume|r[eé]sum[eé]|curriculum|vitae|cv|summary|profile|objective|contact|experience|education|skills|engineer|engineering|developer|manager|analyst|scientist|designer|consultant|intern|student|software|data|senior|junior|lead|product|marketing|director|architect|specialist|associate|full|stack|frontend|backend|machine|learning|executive|coordinator|assistant|writer|representative|nurse|teacher|recruiter|officer|administrator|technician|accountant|sales|operations|research|technical)\b/i;
 const nameIn = (source: string) => {
   const n = contactIn(source)?.name;
   return n && !NOT_A_NAME.test(n) ? n : "";
 };
+
+const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const wholeWord = (v: string) => new RegExp(`(?<!\\w)${esc(v)}(?!\\w)`, "gi");
+
+/**
+ * Header block, for a blank profile name (INV-15). In the first 5 non-empty lines, every line up to the first one with
+ * an email or phone is the candidate's header. Each segment (split on | bullet dash comma) without a heading or job
+ * word becomes "[candidate]", so "Name | Title" keeps the title; on the contact line only name-like segments (2-5
+ * words, no digits) go. A multi-word segment is also removed wherever else it appears. No contact line in the first
+ * 5 lines: the text is left alone.
+ * ponytail: heuristic. A name outside the header block, or on a line with a job word and no separator, stays; a real
+ * header parser can replace this.
+ */
+function headerBlock(source: string): { text: string; names: string[] } {
+  const lines = source.split("\n");
+  const idx: number[] = [];
+  for (let i = 0; i < lines.length && idx.length < 5; i++) if (lines[i]?.trim()) idx.push(i);
+  const hasContact = (l: string) => new RegExp(EMAIL.source, "i").test(l) || phonesIn(l).length > 0;
+  const at = idx.findIndex((i) => hasContact(lines[i] ?? ""));
+  if (at < 0) return { text: source, names: [] };
+  const names: string[] = [];
+  idx.slice(0, at + 1).forEach((i, n) => {
+    lines[i] = (lines[i] ?? "")
+      .split(/(\s*[|•·–—,]\s*)/)
+      .map((seg, k) => {
+        const words = seg.trim().split(/\s+/).length;
+        if (k % 2 || !seg.trim() || NOT_A_NAME.test(seg)) return seg;
+        if (n === at && (/[\d@/]/.test(seg) || words < 2 || words > 5)) return seg;
+        if (words >= 2 && words <= 5 && !/\d/.test(seg)) names.push(seg.trim());
+        return "[candidate]";
+      })
+      .join("");
+  });
+  return { text: lines.join("\n"), names };
+}
 
 /**
  * The contact the parser input is redacted with. A code-only sign-up leaves user.name blank, so the name falls back to
@@ -33,12 +69,12 @@ export function redactionInput(
 ) {
   const profileName = who?.name?.trim() ?? "";
   const guess = nameIn(source);
+  const header = profileName ? { text: source, names: [] as string[] } : headerBlock(source);
   // redactResumeHeader takes one name. When the profile's and the resume's differ (a prefilled "Pri R" against "Priya
   // Raman"), the resume's goes here first; parserInput and the containment check both run on the returned text.
-  const text =
-    guess && profileName && guess.toLowerCase() !== profileName.toLowerCase()
-      ? source.replace(new RegExp(`(?<!\\w)${guess.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "gi"), "[contact]")
-      : source;
+  let text = header.text;
+  for (const n of header.names) text = text.replace(wholeWord(n), "[candidate]");
+  if (guess && profileName && guess.toLowerCase() !== profileName.toLowerCase()) text = text.replace(wholeWord(guess), "[contact]");
   const contact = {
     name: profileName || guess,
     email: who?.email ?? "",
