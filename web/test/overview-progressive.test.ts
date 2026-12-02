@@ -13,7 +13,7 @@ const state: Record<string, Q> = {};
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard" }));
 vi.mock("@/hooks/use-me", () => ({ useMe: () => q(state.me) }));
 vi.mock("@/hooks/use-profile", () => ({ useFacts: () => q(state.facts), useProfile: () => q(state.profile) }));
-vi.mock("@/hooks/use-matches", () => ({ useMatches: () => q(state.matches) }));
+vi.mock("@/hooks/use-matches", () => ({ useMatches: () => q(state.matches), useMatchesSummary: () => q(state.summary ?? loading) }));
 vi.mock("@/hooks/use-applications", () => ({ useApplications: (status?: string) => q(state[`apps:${status ?? "all"}`]) }));
 vi.mock("@/components/shared/resume-upload", () => ({
   useLatestImport: () => ({ pending: latestPending, parse: undefined, failure: null }),
@@ -29,7 +29,7 @@ const FULL_SKELETON = 'aria-label="Loading"';
 
 beforeEach(() => {
   latestPending = false;
-  Object.assign(state, { me: loading, facts: loading, profile: loading, matches: loading, "apps:draft": loading, "apps:submitted": loading, "apps:all": loading });
+  Object.assign(state, { me: loading, facts: loading, profile: loading, matches: loading, summary: loading, "apps:draft": loading, "apps:submitted": loading, "apps:all": loading });
 });
 
 describe("overview progressive load (T-016.6)", () => {
@@ -95,6 +95,17 @@ describe("overview Search status, no history yet (T-016.6)", () => {
     const html = render();
     expect(html).toMatch(/Matching your confirmed facts against <span[^>]*>Backend engineer<\/span> in <span[^>]*>any location<\/span>, fit bar <span[^>]*>75<\/span>\./);
     expect(html).toContain("Nothing has cleared your bar yet. Kairos keeps checking.");
+  });
+
+  it("says what today's scoring did, with both ways out, when jobs were scored but none cleared the bar (T-017.1)", () => {
+    const summary = { scoredToday: 20, bestBelowBar: 72, fitBar: 85, dailyCap: 20, capReached: true, factsWaiting: 29 };
+    Object.assign(state, { facts: { data: [] }, profile: { data: { preferences: { ...prefs, fitThreshold: 85 } } }, matches: { data: [] }, summary: { data: summary } });
+    const html = render();
+    expect(html).toContain("Kairos scored 20 jobs today. The best was 72, under your fit bar of 85.");
+    expect(html).toContain("More jobs are scored after 00:00 UTC.");
+    expect(html).toMatch(/href="\/profile"[^>]*>Confirm your facts <span[^>]*>· 29 waiting/);
+    expect(html).toMatch(/href="\/preferences"[^>]*>Change fit bar</);
+    expect(html).not.toContain("Nothing has cleared your bar yet");
   });
 
   it("points to matches when some are ready", () => {

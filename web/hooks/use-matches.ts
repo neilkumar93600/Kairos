@@ -28,8 +28,30 @@ export interface Match {
   company: { name: string; ats: string };
 }
 
-export function useMatches() {
-  return useApiQuery({ queryKey: ["matches"], queryFn: () => api<{ matches: Match[] }>("/matches").then((r) => r.matches) });
+/**
+ * The feed. `belowBar` also asks for the scored jobs under the user's bar (GET /matches?include=below_bar, T-017.1),
+ * which the Matches page shows to browse only; feedOf and belowBarOf split them.
+ */
+export function useMatches({ belowBar = false }: { belowBar?: boolean } = {}) {
+  return useApiQuery({
+    queryKey: belowBar ? ["matches", "below_bar"] : ["matches"],
+    queryFn: () => api<{ matches: Match[] }>(belowBar ? "/matches?include=below_bar" : "/matches").then((r) => r.matches),
+  });
+}
+
+/** Today's scoring in numbers, from GET /matches/summary: why the feed may be empty and the two ways out. */
+export interface MatchesSummary {
+  scoredToday: number;
+  bestBelowBar: number | null;
+  fitBar: number | null;
+  /** The plan's daily scoring cap, from the server (INV-10). */
+  dailyCap: number;
+  capReached: boolean;
+  factsWaiting: number;
+}
+
+export function useMatchesSummary() {
+  return useApiQuery({ queryKey: ["matches", "summary"], queryFn: () => api<MatchesSummary>("/matches/summary") });
 }
 
 /**
