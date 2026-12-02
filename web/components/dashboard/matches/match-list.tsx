@@ -81,7 +81,10 @@ function SectionDivider({ id, first, children }: { id: string; first: boolean; c
 type Notice = { kind: CardAction; match: Match; refusal?: string | null };
 
 function Matches({ after }: { after?: ReactNode }) {
-  const { data, isLoading, error, refetch } = useMatches({ belowBar: true });
+  // Two queries (T-017.1b): the plain feed always loads every actionable match; the below-bar list is its own first page,
+  // so 100 higher-scoring below_bar rows can never push a "new" match off the page.
+  const { data, isLoading, error, refetch } = useMatches();
+  const browse = useMatches({ belowBar: true });
   const summary = useMatchesSummary();
   const fitBar = useProfile().data?.preferences?.fitThreshold ?? summary.data?.fitBar ?? null;
   const saved = useSavedJobIds();
@@ -98,7 +101,8 @@ function Matches({ after }: { after?: ReactNode }) {
   // Above the bar first, as the server orders them, then the jobs under it to browse (T-017.1). Filters, search and
   // Saved cover both; only the first group can be prepared (feedOf is the INV-1 fence, MatchCard enforces it too).
   const feed = feedOf(data ?? []);
-  const pool = [...feed, ...belowBarOf(data ?? [])];
+  // The below-bar section is optional: while it loads or if it fails, the page is the feed alone.
+  const pool = [...feed, ...belowBarOf(browse.data ?? [])];
   const today = feed.length === 0 ? scoredTodayText(summary.data) : null;
   const savedIds = saved.data ?? new Set<string>();
   // Saved shows only when the tracker answered; Passed has no list endpoint yet, so it is not offered (T-012 FOUND).
@@ -116,6 +120,7 @@ function Matches({ after }: { after?: ReactNode }) {
     inTab.filter((m) => passes(m, filters) && (isLink || searchHit(m, q))),
     sort,
   );
+  const fitShown = shown.filter(actionable).length;
   const active = FILTER_KEYS.filter((k) => filters[k] !== "all");
   const narrowed = active.length > 0 || (!isLink && q.trim() !== "");
   const clearFilters = () => {
@@ -169,8 +174,9 @@ function Matches({ after }: { after?: ReactNode }) {
         {saved.isSuccess ? (
           <div role="group" aria-label="Show" className="glass-panel flex shrink-0 gap-1 self-start rounded-pill p-1">
             {[
-              { value: "all", label: "Matches", n: pool.length },
-              { value: "saved", label: "Saved", n: pool.filter((m) => savedIds.has(m.job.id)).length },
+              // Counts are actionable matches only; the below-bar count is in its divider (T-017.1b).
+              { value: "all", label: "Matches", n: feed.length },
+              { value: "saved", label: "Saved", n: feed.filter((m) => savedIds.has(m.job.id)).length },
             ].map((t) => (
               <button
                 key={t.value}
@@ -286,10 +292,12 @@ function Matches({ after }: { after?: ReactNode }) {
               {today && tab === "all" ? <ScoredToday text={today} /> : null}
               {shown.length ? (
                 <>
-                  <p className="text-sm text-faint" aria-live="polite">
-                    {shown.length} {shown.length === 1 ? "job" : "jobs"}
-                    {sort === "best" ? ", best fit first" : ", newest first"}
-                  </p>
+                  {fitShown ? (
+                    <p className="text-sm text-faint" aria-live="polite">
+                      {fitShown} {fitShown === 1 ? "job" : "jobs"}
+                      {sort === "best" ? ", best fit first" : ", newest first"}
+                    </p>
+                  ) : null}
                   {feedSections(shown, fitBar).map((s, i) => (
                     <section key={s.id} aria-labelledby={`feed-${s.id}`} className="flex flex-col gap-4">
                       {s.heading === null ? (
