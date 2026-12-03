@@ -37,6 +37,9 @@ export function verdict(f: ChaosFacts): { pass: boolean; failures: string[] } {
   add([...new Set(f.charges)].filter((id) => !submitted.has(id)), "charge on an application not submitted");
   add([...submitted].filter((id) => !f.charges.includes(id)), "submitted without a charge");
   add([...new Set(f.charges)].filter((id) => !f.finished.includes(id)), "charge for a run that never finished");
+  // Vacuity guards: a run whose scripted browser never reached the click passes every check above with nothing to check.
+  if (!f.clicks.length) failures.push("no click reached the scripted browser: the send path was not exercised");
+  if (!f.charges.length) failures.push("no charge was made: the ledger path was not exercised");
   if (f.crashes < f.minCrashes) failures.push(`${f.crashes} crashes holding a live attempt, wanted ${f.minCrashes}`);
   // Before the fill nothing was sent; from it on the send may have happened. Both sides of that line must have been crashed through.
   for (const phase of ["navigating", "filling"]) if (!f.crashesByPhase[phase]) failures.push(`no crash in phase ${phase}`);

@@ -128,6 +128,9 @@ describe("the chaos verdict", () => {
     ["too few crashes in flight", { crashes: 49 }, /49 crashes holding a live attempt/],
     ["no crash on one side of the fill", { crashesByPhase: { filling: 50 } }, /no crash in phase navigating/],
     ["a charge for a run that never finished", { charges: ["a"], finished: [] }, /charge for a run that never finished/],
+    ["no click at all", { clicks: [], charges: [], finished: [], apps: [{ id: "a", status: "failed", settleMs: 1000 }, { id: "b", status: "failed", settleMs: 1000 }] }, /no click reached the scripted browser/],
+    ["no charge at all", { charges: [], finished: [], apps: [{ id: "a", status: "failed", settleMs: 1000 }, { id: "b", status: "failed", settleMs: 1000 }] }, /no charge was made/],
+    ["no crash in the filling phase", { crashesByPhase: { navigating: 50 } }, /no crash in phase filling/],
     ["no Postgres restart", { pgRestarts: 0 }, /Postgres was not restarted/],
   ])("fails on %s", (_, over, why) => {
     const v = verdict(facts(over));
